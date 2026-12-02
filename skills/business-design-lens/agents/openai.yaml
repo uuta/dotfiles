@@ -1,0 +1,4 @@
+interface:
+  display_name: "Business Design Lens"
+  short_description: "Score business and passive-income ideas by agent-proof moats and where inference cost sits."
+  default_prompt: "Evaluate these business ideas: classify each moat as capability-based or structural, check that inference cost is paid at build time rather than per delivery, and score them on marginal cost, ongoing effort, stickiness, self-running acquisition, and feasibility."
