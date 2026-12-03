@@ -135,6 +135,7 @@ cask "zcode"
 cask "opencode-desktop"
 cask "tor-browser"
 cask "handy"
+cask "herdr-app"
 
 # WezTerm
 tap "wez/wezterm"
