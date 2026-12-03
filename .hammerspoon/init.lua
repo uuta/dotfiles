@@ -20,7 +20,7 @@ local keys = {
   { { "ctrl" }, "space", "Ghostty" },
   { { "ctrl" }, ",",     "Cursor" },
   { { "ctrl" }, "9",     "Kindle" },
-  { { "ctrl" }, "I",     "cmux" },
+  { { "ctrl" }, "I",     "Herdr" },
 }
 
 for _, key in ipairs(keys) do
@@ -204,6 +204,9 @@ lhs.hotkey.bind({ "ctrl", "option" }, "u", function()
     { name = "Obsidian",           resize = true },
     { name = "Visual Studio Code", resize = true },
     { name = "Brave",              resize = true },
+    { name = "cmux",               resize = true },
+    { name = "Grok Bot",           resize = false },
+    { name = "Slack",              resize = false },
   }
   local screens = lhs.screen.allScreens()
   if #screens < 2 then
@@ -304,3 +307,85 @@ end
 
 -- Bind the hyper + m key to cycle windows in the active browser
 lhs.hotkey.bind(hyper, "m", cycleBrowserWindows)
+
+----------------------------------------
+-- Accessibility Text Probe
+-- Shows whether the focused text box can be read through the AX API.
+----------------------------------------
+local axLog = lhs.logger.new("axProbe", "info")
+
+local function axSnippet(value)
+  if type(value) ~= "string" then
+    return tostring(value)
+  end
+  local oneLine = value:gsub("%s+", " ")
+  local cut = utf8.offset(oneLine, 81)
+  if cut then
+    return oneLine:sub(1, cut - 1) .. "…"
+  end
+  return oneLine
+end
+
+-- Terminals expose the whole screen as AXValue; the cursor's line is the input line.
+local function axCursorLine(el)
+  local range = el:attributeValue("AXSelectedTextRange")
+  if not range then
+    return nil
+  end
+  local line = el:parameterizedAttributeValue("AXLineForIndex", range.location)
+  local lineRange = line and el:parameterizedAttributeValue("AXRangeForLine", line)
+  return lineRange and el:parameterizedAttributeValue("AXStringForRange", lineRange)
+end
+
+-- Fallback for terminals without a cursor position: the last Claude Code (❯) or Codex (›) prompt line.
+local promptMarkers = { "❯", "›" }
+
+local function axPromptLine(screen)
+  local found = nil
+  for line in screen:gmatch("[^\r\n]+") do
+    local trimmed = line:match("^%s*(.-)%s*$")
+    for _, marker in ipairs(promptMarkers) do
+      if trimmed:sub(1, #marker) == marker then
+        found = trimmed:sub(#marker + 1):match("^%s*(.-)$")
+      end
+    end
+  end
+  return found
+end
+
+local function axTextProbe()
+  local app = lhs.application.frontmostApplication()
+  local axApp = lhs.axuielement.applicationElement(app)
+  -- Chromium and Electron build their AX tree only after an assistive client asks.
+  -- AXEnhancedUserInterface slows window moves, so it is restored after reading.
+  local enhanced = axApp:attributeValue("AXEnhancedUserInterface")
+  pcall(axApp.setAttributeValue, axApp, "AXManualAccessibility", true)
+  pcall(axApp.setAttributeValue, axApp, "AXEnhancedUserInterface", true)
+
+  lhs.timer.doAfter(0.3, function()
+    local el = axApp:attributeValue("AXFocusedUIElement")
+    pcall(axApp.setAttributeValue, axApp, "AXEnhancedUserInterface", enhanced == true)
+
+    local role = el and el:attributeValue("AXRole")
+    local value = el and el:attributeValue("AXValue")
+    local selected = el and el:attributeValue("AXSelectedText")
+    local length = type(value) == "string" and utf8.len(value) or 0
+    local cursorOk, cursorLine = pcall(axCursorLine, el)
+    local input = cursorOk and cursorLine or nil
+    local source = "cursor"
+    if not input and type(value) == "string" then
+      input, source = axPromptLine(value), "prompt mark"
+    end
+
+    axLog.i(string.format("app=%s role=%s length=%s", app:name(), tostring(role), tostring(length)))
+    axLog.i("AXValue: " .. tostring(value))
+    axLog.i("AXSelectedText: " .. tostring(selected))
+    axLog.i(string.format("input (%s): %s", source, tostring(input)))
+    lhs.alert.show(string.format(
+      "%s\nrole: %s (%s chars)\nvalue: %s\nselected: %s\ninput (%s): %s",
+      app:name(), tostring(role), tostring(length), axSnippet(value), axSnippet(selected), source, axSnippet(input)
+    ), 6)
+  end)
+end
+
+lhs.hotkey.bind(hyper, "8", axTextProbe)
