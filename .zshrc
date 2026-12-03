@@ -537,9 +537,9 @@ if [ -f "$HOME/dotfiles/grok-image.sh" ]; then
     fi
 fi
 
-# uuter agents in the Herdr desktop app (load: launchctl bootstrap gui/$UID <plist>)
-if [ -f "$HOME/dotfiles/.config/herdr/local.uuter-hc-bridge.plist" ]; then
-    ln -sfn "$HOME/dotfiles/.config/herdr/local.uuter-hc-bridge.plist" "$HOME/Library/LaunchAgents/local.uuter-hc-bridge.plist"
+# herdr session agents in the Herdr desktop app (load: launchctl bootstrap gui/$UID <plist>)
+if [ -f "$HOME/dotfiles/.config/herdr/local.herdr-hc-bridge.plist" ]; then
+    ln -sfn "$HOME/dotfiles/.config/herdr/local.herdr-hc-bridge.plist" "$HOME/Library/LaunchAgents/local.herdr-hc-bridge.plist"
 fi
 
 export PATH="/opt/homebrew/opt/mysql-client/bin:$PATH"
