@@ -6,8 +6,7 @@
     <string>local.herdr-hc-bridge</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/opt/homebrew/bin/python3</string>
-        <string>/Users/yutaaoki/dotfiles/.config/herdr/herdr-hc-bridge.py</string>
+        <string>/Users/yutaaoki/.local/bin/herdr-hc-bridge</string>
         <string>sync</string>
     </array>
     <key>RunAtLoad</key>

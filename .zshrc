@@ -539,6 +539,7 @@ fi
 
 # herdr session agents in the Herdr desktop app (load: launchctl bootstrap gui/$UID <plist>)
 if [ -f "$HOME/dotfiles/.config/herdr/local.herdr-hc-bridge.plist" ]; then
+    [ -x "$HOME/.local/bin/herdr-hc-bridge" ] || (cd "$HOME/dotfiles/herdr-hc-bridge" && go build -o "$HOME/.local/bin/herdr-hc-bridge" .)
     ln -sfn "$HOME/dotfiles/.config/herdr/local.herdr-hc-bridge.plist" "$HOME/Library/LaunchAgents/local.herdr-hc-bridge.plist"
 fi
 

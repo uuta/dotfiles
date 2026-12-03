@@ -19,7 +19,6 @@
 .config/cmux/*.bak
 !.config/herdr/
 .config/herdr/*
-!.config/herdr/herdr-hc-bridge.py
 !.config/herdr/local.herdr-hc-bridge.plist
 .config/gh/hosts.yml
 .config/homebrew/trust.json.lock
