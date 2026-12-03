@@ -17,6 +17,10 @@
 !.config/jj/
 !.config/karabiner/
 .config/cmux/*.bak
+!.config/herdr/
+.config/herdr/*
+!.config/herdr/uuter-hc-bridge.py
+!.config/herdr/local.uuter-hc-bridge.plist
 .config/gh/hosts.yml
 .config/homebrew/trust.json.lock
 .config/karabiner/automatic_backups/
