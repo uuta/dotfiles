@@ -135,6 +135,7 @@ cask "opencode-desktop"
 cask "tor-browser"
 cask "handy"
 cask "herdr-app"
+cask "antigravity-cli"
 
 # WezTerm
 tap "wez/wezterm"
