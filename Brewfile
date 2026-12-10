@@ -75,6 +75,8 @@ brew "herdr"
 brew "opencode"
 brew "tor"
 brew "fvm"
+brew "vultr-cli"
+brew "tailscale"
 
 # Go
 brew "gopls"
