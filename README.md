@@ -21,9 +21,11 @@ Personal macOS development environment configuration.
 .config/          XDG configs (nvim, zsh, git, alacritty, ghostty, etc.)
 .claude/          Claude AI configuration
 .hammerspoon/     macOS automation
-agents/           Shared AGENTS.md for Codex and Claude
+agents/           Shared AGENTS.md for Codex, Claude, and Gemini
 claude/agents/    Claude subagent definitions
-skills/           Claude skills
+codex/            Codex user configuration
+gemini/           Gemini user configuration
+skills/           Shared agent skills
 prompts/          Prompt templates
 gh/               GitHub CLI extensions
 hooks/            Dev workflow hooks
@@ -48,7 +50,7 @@ The `u_agents` runner is maintained in https://github.com/uuta/uuter.
 
 ## AI Tools Configuration
 
-Shared configuration for Codex and Claude Code:
+Shared configuration for Codex, Claude Code, and Gemini:
 
 ```mermaid
 graph LR
@@ -60,6 +62,7 @@ graph LR
         D[codex/config.toml]
         E[agents/AGENTS.md]
         C[.claude/settings.json]
+        G[gemini/settings.json]
     end
 
     subgraph "~/.codex"
@@ -77,18 +80,28 @@ graph LR
         CJ[settings.json]
     end
 
+    subgraph "~/.gemini"
+        GJ[settings.json]
+        GM[GEMINI.md]
+        GS[skills/]
+    end
+
     P -->|prompts.sh| CP
     P -->|prompts.sh| CC
     A -->|symlink| CA
     S -->|symlink| CS
+    S -->|symlink| GS
     H -->|symlink| CH
     D -->|symlink| CX
     E -->|symlink| CG
     E -->|symlink| CM
+    E -->|symlink| GM
     C -->|symlink| CJ
+    G -->|symlink| GJ
 ```
 
 - `./prompts.sh` symlinks prompts to both `~/.codex` and `~/.claude/commands`
 - `codex/config.toml` is the dotfiles-owned Codex user configuration
-- `agents/AGENTS.md` is the global guidance shared by Codex and Claude (`~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` both link to it)
+- `gemini/settings.json` is the dotfiles-owned Gemini user configuration
+- `agents/AGENTS.md` is the global guidance shared by Codex, Claude, and Gemini (`~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`, and `~/.gemini/GEMINI.md` all link to it)
 - `.zshrc` ensures the managed symlinks exist for shared config and agent tooling

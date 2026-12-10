@@ -9,6 +9,6 @@
 
 ## Local skills
 
-- Shared skills live at `~/dotfiles/skills`, exposed through `~/.agents/skills` and `~/.claude/skills`. Load only skills and references that help the current task.
+- Shared skills live at `~/dotfiles/skills`, exposed through `~/.agents/skills`, `~/.claude/skills`, and `~/.gemini/skills`. Load only skills and references that help the current task.
 - If a referenced skill path is stale, locate the installed skill with the same name and verify that its workflow fits before continuing. Report the path correction briefly; do not stop solely because an alias moved. Preserve an explicitly pinned version/content requirement.
 - Keep project-specific workflow rules in that project. Follow the current issue's worktree and role assignment; being assigned implementation does not mean starting another implementation agent.

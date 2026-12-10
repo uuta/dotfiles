@@ -22,8 +22,8 @@
 
 ## Maintaining shared instructions
 
-- `skills/` is shared by Codex and Claude. `agents/AGENTS.md` holds the global
-  rules for both: `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` link to it.
+- `skills/` is shared by Codex, Claude, and Gemini. `agents/AGENTS.md` holds the global
+  rules for all three: `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`, and `~/.gemini/GEMINI.md` link to it.
   Put Claude-only files under `claude/`. Keep changes model-neutral unless an execution workflow
   deliberately selects a model. Preserve caller-selected engines and permissions.
 - Skill descriptions should state the capability and its decision boundary.
