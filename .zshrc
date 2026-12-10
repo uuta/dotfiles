@@ -133,6 +133,10 @@ alias c-d='claude --dangerously-skip-permissions'
 alias co='codex'
 alias co-d='codex --dangerously-bypass-approvals-and-sandbox'
 
+# antigravity
+alias ag='agy'
+alias ag-d='agy --dangerously-skip-permissions'
+
 # qwen
 alias qw='qwen'
 
@@ -380,11 +384,12 @@ if [ -f "$HOME/dotfiles/codex/config.toml" ]; then
     ln -sf "$HOME/dotfiles/codex/config.toml" "$HOME/.codex/config.toml"
 fi
 
-# shared agent instructions: Codex and Claude read the same file
+# shared agent instructions: Codex, Claude, and Gemini read the same file
 if [ -f "$HOME/dotfiles/agents/AGENTS.md" ]; then
-    mkdir -p "$HOME/.codex" "$HOME/.claude"
+    mkdir -p "$HOME/.codex" "$HOME/.claude" "$HOME/.gemini"
     ln -sf "$HOME/dotfiles/agents/AGENTS.md" "$HOME/.codex/AGENTS.md"
     ln -sf "$HOME/dotfiles/agents/AGENTS.md" "$HOME/.claude/CLAUDE.md"
+    ln -sf "$HOME/dotfiles/agents/AGENTS.md" "$HOME/.gemini/GEMINI.md"
 fi
 
 # symbolic link for Claude settings
@@ -417,6 +422,23 @@ mkdir -p "$HOME/.agents"
 # symlink and accidentally create dotfiles/skills/skills.
 if [ ! -e "$HOME/.agents/skills" ] || { [ -L "$HOME/.agents/skills" ] && [ "$(readlink "$HOME/.agents/skills")" != "$HOME/dotfiles/skills" ]; }; then
     ln -sfn "$HOME/dotfiles/skills" "$HOME/.agents/skills"
+fi
+
+# symbolic link for Gemini settings and skills
+if [ -f "$HOME/dotfiles/gemini/settings.json" ]; then
+    mkdir -p "$HOME/.gemini"
+    ln -sf "$HOME/dotfiles/gemini/settings.json" "$HOME/.gemini/settings.json"
+fi
+
+mkdir -p "$HOME/.gemini"
+if [ ! -e "$HOME/.gemini/skills" ] || { [ -L "$HOME/.gemini/skills" ] && [ "$(readlink "$HOME/.gemini/skills")" != "$HOME/dotfiles/skills" ]; }; then
+    ln -sfn "$HOME/dotfiles/skills" "$HOME/.gemini/skills"
+fi
+
+if [ -d "$HOME/.gemini/antigravity" ]; then
+    if [ ! -e "$HOME/.gemini/antigravity/skills" ] || { [ -L "$HOME/.gemini/antigravity/skills" ] && [ "$(readlink "$HOME/.gemini/antigravity/skills")" != "$HOME/dotfiles/skills" ]; }; then
+        ln -sfn "$HOME/dotfiles/skills" "$HOME/.gemini/antigravity/skills"
+    fi
 fi
 
 # Git diff highlight
