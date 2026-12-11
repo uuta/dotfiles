@@ -5,6 +5,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 python3 - <<'PY'
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -40,7 +41,10 @@ assert user["ansible.builtin.user"] == {
 assert development["become_user"] == "{{ dev_user }}"
 assert development["environment"]["HOME"] == "{{ dev_home }}"
 assert "{{ dev_home }}/.local/share/mise/shims" in development["environment"]["PATH"]
-inspect_legacy, unlink_legacy, tools, *bootstrap = development["block"]
+tools, *bootstrap = development["block"]
+check_clis, install_clis, inspect_legacy, unlink_legacy, *_ = tools["block"]
+assert check_clis["name"] == "Check development CLI versions"
+assert install_clis["name"] == "Install missing development CLIs"
 legacy_links = development["vars"]["legacy_config_links"]
 assert inspect_legacy["loop"] == "{{ legacy_config_links }}"
 assert inspect_legacy["ansible.builtin.stat"]["follow"] is False
@@ -57,6 +61,10 @@ seed = tasks["Seed the portable Codex config"]["ansible.builtin.copy"]
 prompts = tasks["Sync Claude and Codex prompts"]
 auth = tasks["Check GitHub CLI authentication"]
 hint = tasks["Explain how to enable GitHub workspace sync"]["ansible.builtin.debug"]["msg"]
+reject_urls = tasks["Reject inline credentials in HTTP workspace URLs"]
+assert "Git credential helper" in reject_urls["ansible.builtin.fail"]["msg"]
+assert bootstrap.index(reject_urls) < bootstrap.index(tasks["Create application worktree directories"])
+url_pattern = reject_urls["when"].split("select('match', '")[1].split("')")[0]
 clone = tasks["Clone missing application checkouts"]
 fetch = tasks["Fetch existing application checkouts"]
 for workspace_task in (tasks["Create application worktree directories"],
@@ -85,10 +93,22 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
     fixture = Path(directory).resolve()
     home = fixture / "home"
     dotfiles = home / "dotfiles"
+    local_bin = home / ".local/bin"
+    local_bin.mkdir(parents=True)
     shim = home / ".local/share/mise/shims/gh"
     shim.parent.mkdir(parents=True)
-    shim.write_text('#!/bin/sh\n[ "$*" = "auth status --hostname github.com" ] && test -f "$HOME/authenticated"\n')
-    shim.chmod(0o755)
+
+    def executable(path, body):
+        path.write_text("#!/bin/sh\n" + body + "\n")
+        path.chmod(0o755)
+
+    executable(shim, '[ "$*" = "auth status --hostname github.com" ] && test -f "$HOME/authenticated"')
+    executable(local_bin / "agy", 'test "$1" = --version')
+    executable(local_bin / "mise", 'test "$1" = --version || { test "$1" = install && test -f "$HOME/.config/mise/config.toml"; }')
+    executable(local_bin / "curl", 'echo "fixture installer download failed" >&2\nexit 42')
+    real_git = shlex.quote(shutil.which("git"))
+    git_argv = home / "git-argv"
+    executable(local_bin / "git", f'printf "%s\\n" "$@" >> "$HOME/git-argv"\nexec {real_git} "$@"')
     (dotfiles / "prompts/nested").mkdir(parents=True)
     prompt = dotfiles / "prompts/nested/demo.md"
     prompt.write_text("Fixture prompt\n")
@@ -111,7 +131,7 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
 
     env = {
         "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
-        "PATH": f"{shim.parent}:{os.environ['PATH']}", "GIT_CONFIG_NOSYSTEM": "1",
+        "PATH": f"{local_bin}:{shim.parent}:{os.environ['PATH']}", "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_ALLOW_PROTOCOL": "file", "GIT_TERMINAL_PROMPT": "0",
     }
 
@@ -133,7 +153,13 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
     git("config", "--global", "user.name", "Fixture")
     git("config", "--global", "user.email", "fixture@example.invalid")
     dummy_credential = "fixture-credential-never-log"
-    custom_url = f"https://fixture:{dummy_credential}@example.invalid/repository.git"
+    custom_url = "https://example.invalid/repository.git"
+    credential_url = f"https://fixture:{dummy_credential}@example.invalid/repository.git"
+    for invalid_url in (credential_url, f"https://{dummy_credential}@example.invalid/repository.git",
+                        f"https::{credential_url}", f"{custom_url}?token={dummy_credential}"):
+        assert re.match(url_pattern, invalid_url)
+    assert not re.match(url_pattern, custom_url)
+    assert not re.match(url_pattern, "git@example.invalid:repository.git")
     for url in ("https://github.com/uuta/uuter.git", custom_url):
         git("config", "--global", "--add", f"url.{remote}.insteadOf", url)
     source_file = fixture / "source/file.txt"
@@ -149,13 +175,9 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
     checkout = home / "application/release"
     ansible = shutil.which("ansible-playbook")
     if ansible:
-        # Keep the real upgrade, config copy, and workspace tasks. Skip system and installer tasks.
+        # Keep every user task and exercise installer failure without making a network request.
         play["tasks"] = [development]
         play["become"] = False
-        mise_config_tasks = [task for task in tools["block"]
-                             if task["name"] in ("Create the mise config directory", "Configure mise tools")]
-        assert len(mise_config_tasks) == 2
-        development["block"] = [inspect_legacy, unlink_legacy, *mise_config_tasks, *bootstrap]
         play["vars"]["dev_home"] = str(home)
         (fixture / "ansible.cfg").write_text("[defaults]\n")
         env["ANSIBLE_CONFIG"] = str(fixture / "ansible.cfg")
@@ -210,11 +232,20 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
             run(*argv)
         return output
 
+    if ansible:
+        status, output = run_playbook(repos)
+        assert status != 0 and "fixture installer download failed" in output
+        assert (home / ".config").readlink() == dotfiles / ".config"
+        assert local_mise.read_text() == "# legacy mise config\n"
+        assert codex.readlink() == legacy_codex
+        executable(local_bin / "claude", 'test "$1" = --version')
+
     first_run = provision()
     assert "gh auth login && gh auth setup-git" in first_run
     assert (home / "uuter/.worktrees").is_dir() and not (home / "uuter/main").exists()
     assert (home / "application/.worktrees").is_dir()
     assert git("-C", checkout, "branch", "--show-current") == "release"
+    assert git("-C", checkout, "config", "--local", "--get", "remote.origin.url") == custom_url
     assert git("-C", checkout, "rev-parse", "origin/stale")
     assert (home / ".zshrc").readlink() == dotfiles / ".zshrc"
     assert (home / ".claude/commands/nested/demo.md").readlink() == prompt
@@ -246,10 +277,17 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
     assert not codex.is_symlink() and codex.read_text() == trust
     if ansible:
         assert "ok: [localhost]" in second_run.split("TASK [Sync Claude and Codex prompts]")[1].split("TASK [")[0]
+        before_rejection = git_argv.read_text()
+        rejected_remote = {"url": credential_url, "name": "rejected", "branch": "main"}
+        status, output = run_playbook([rejected_remote])
+        assert status != 0 and "Configure a Git credential helper" in output
+        assert git_argv.read_text() == before_rejection
+        assert not (home / "rejected").exists()
         invalid_remote = {"url": custom_url + "/missing", "name": "broken", "branch": "main"}
         status, output = run_playbook([invalid_remote])
         assert status != 0 and "failed:" in output.split("TASK [Clone missing application checkouts]")[1]
     else:
         assert "Linked:" not in second_run
+    assert dummy_credential not in git_argv.read_text()
     print(f"Offline fixture passed ({'Ansible' if ansible else 'contract simulation'})")
 PY

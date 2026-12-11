@@ -51,21 +51,6 @@
         PATH: "{{ dev_home }}/.local/bin:{{ dev_home }}/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin"
         GIT_TERMINAL_PROMPT: "0"
       block:
-        - name: Inspect legacy configuration paths
-          ansible.builtin.stat:
-            path: "{{ item.path }}"
-            follow: false
-          loop: "{{ legacy_config_links }}"
-          register: legacy_configs
-
-        - name: Unlink legacy dotfiles configuration
-          ansible.builtin.file:
-            path: "{{ item.item.path }}"
-            state: absent
-            follow: false
-          loop: "{{ legacy_configs.results }}"
-          when: item.stat.lnk_target | default('') == item.item.target
-
         - name: Install development tools and configure Bash
           block:
             - name: Check development CLI versions
@@ -88,6 +73,21 @@
               loop_control:
                 label: "{{ item.item.name }}"
               when: item.rc != 0
+
+            - name: Inspect legacy configuration paths
+              ansible.builtin.stat:
+                path: "{{ item.path }}"
+                follow: false
+              loop: "{{ legacy_config_links }}"
+              register: legacy_configs
+
+            - name: Unlink legacy dotfiles configuration
+              ansible.builtin.file:
+                path: "{{ item.item.path }}"
+                state: absent
+                follow: false
+              loop: "{{ legacy_configs.results }}"
+              when: item.stat.lnk_target | default('') == item.item.target
 
             - name: Create the mise config directory
               ansible.builtin.file:
@@ -162,6 +162,15 @@
           when: prompts_script.stat.exists
           register: prompts_sync
           changed_when: "'Linked:' in prompts_sync.stdout"
+
+        - name: Reject inline credentials in HTTP workspace URLs
+          ansible.builtin.fail:
+            msg: >-
+              Use HTTP(S) workspace URLs without credentials, query strings, or fragments.
+              Configure a Git credential helper as {{ dev_user }} and re-run the playbook.
+          when: >-
+            workspace_repos | selectattr('url', 'defined') | map(attribute='url')
+            | select('match', '(?i)^(?:https?::)?https?://(?:[^/?#]*@|[^?#]*[?#])') | list | length > 0
 
         - name: Create application worktree directories
           ansible.builtin.file:
