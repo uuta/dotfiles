@@ -14,7 +14,7 @@ for tool in brew gh direnv yarn eza mise; do
         system_path=$scratch/system-bin
         system_dirs=$system_path
         mkdir -p "$system_path"
-        for utility in mkdir ln rm readlink mv awk; do
+        for utility in mkdir ln rm readlink mv awk sh; do
             ln -s "$(command -v "$utility")" "$system_path/$utility"
         done
         break
@@ -26,7 +26,7 @@ OSTYPE=$1
 scenario=$2
 system_path=$3
 checkout=$HOME/dotfiles
-local_claude_settings='{"model":"sonnet","permissions":{"deny":["Bash(*)"]},"sandbox":{"enabled":true}}'
+local_claude_settings=$FIXTURE_CLAUDE_SETTINGS
 umask 022
 
 fail() {
@@ -107,10 +107,13 @@ if [[ $scenario == local ]]; then
     for file in .zshrc .tmux.conf .codex/AGENTS.md .claude/CLAUDE.md .gemini/GEMINI.md; do
         expect_file "$HOME/$file" "local $file"
     done
-    for dir in .config/nvim .claude/agents .claude/skills .claude/hooks .agents/skills .gemini/skills; do
+    for dir in .config/nvim .claude/agents .claude/skills .agents/skills .gemini/skills; do
         [[ -d $HOME/$dir && ! -L $HOME/$dir ]] || fail "expected local directory $dir"
         expect_file "$HOME/$dir/local" "local $dir"
     done
+    expect_link ~/.claude/hooks "$HOME/local-hooks"
+    [[ $(sh ~/.claude/hooks/local-policy.sh) == 'local policy hook' ]] ||
+        fail 'the active Claude policy hook did not run'
 else
     expect_link ~/.zshrc "$checkout/.zshrc"
     expect_link ~/.tmux.conf "$checkout/.tmux.conf"
@@ -155,6 +158,13 @@ case $OSTYPE in
                 [[ $activation_mise_config == 'local mise' ]] || fail 'mise missed the local config'
                 expect_file ~/.config/git/local 'local .config/git'
                 [[ ! -L ~/.config/git ]] || fail 'Linux replaced the local git directory'
+                ;;
+            mise)
+                [[ -d ~/.config && ! -L ~/.config ]] || fail 'Linux replaced the local config directory'
+                expect_file ~/.config/mise/config.toml 'local mise'
+                [[ $activation_mise_config == 'local mise' ]] || fail 'mise missed the local config'
+                expect_link ~/.config/nvim "$checkout/.config/nvim"
+                expect_link ~/.config/git "$checkout/.config/git"
                 ;;
             *)
                 [[ -d ~/.config && ! -L ~/.config ]] || fail 'Linux must use a real .config directory'
@@ -205,7 +215,7 @@ ZSH
 run_case() {
     local os=$1 scenario=$2 home=$scratch/$1-$2
     local checkout=$home/dotfiles stderr=$home/stderr
-    local local_claude_settings='{"model":"sonnet","permissions":{"deny":["Bash(*)"]},"sandbox":{"enabled":true}}'
+    local local_claude_settings='{"model":"sonnet","permissions":{"deny":["Bash(*)"]},"sandbox":{"enabled":true},"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"sh ~/.claude/hooks/local-policy.sh"}]}]}}'
 
     mkdir -p "$home/.znap" "$home/.local/bin" "$home/.local/share/u-agents/bin" \
         "$home/.codex" "$home/.claude" "$home/.gemini" "$home/homebrew" \
@@ -239,10 +249,17 @@ MISE
             for file in .zshrc .tmux.conf .codex/AGENTS.md .claude/CLAUDE.md .gemini/GEMINI.md; do
                 printf 'local %s\n' "$file" > "$home/$file"
             done
-            for dir in .config/nvim .config/git .claude/agents .claude/skills .claude/hooks .agents/skills .gemini/skills; do
+            for dir in .config/nvim .config/git .claude/agents .claude/skills .agents/skills .gemini/skills; do
                 mkdir -p "$home/$dir"
                 printf 'local %s\n' "$dir" > "$home/$dir/local"
             done
+            mkdir "$home/local-hooks"
+            printf '#!/bin/sh\nprintf "local policy hook\\n"\n' > "$home/local-hooks/local-policy.sh"
+            ln -s "$home/local-hooks" "$home/.claude/hooks"
+            ;;
+        mise)
+            mkdir -p "$home/.config/mise"
+            printf 'local mise\n' > "$home/.config/mise/config.toml"
             ;;
         legacy)
             mkdir -p "$checkout/.config/mise"
@@ -260,9 +277,10 @@ MISE
         relink)
             mkdir -p "$home/stale-dir" "$home/.agents"
             for link in .zshrc .tmux.conf .codex/AGENTS.md .claude/CLAUDE.md .gemini/GEMINI.md \
-                .claude/agents .claude/skills .claude/hooks .agents/skills .gemini/skills; do
+                .claude/agents .claude/skills .agents/skills .gemini/skills; do
                 ln -s "$home/stale-dir" "$home/$link"
             done
+            ln -s "$home/missing-hooks" "$home/.claude/hooks"
             if [[ $os == linux* ]]; then
                 mkdir "$home/.config"
                 ln -s "$home/stale-dir" "$home/.config/git"
@@ -290,6 +308,7 @@ MISE
     if ! (
         cd "$home"
         env -i HOME="$home" ZDOTDIR="$home" PATH="$system_dirs" HOMEBREW_PREFIX="$home/homebrew" \
+            FIXTURE_CLAUDE_SETTINGS="$local_claude_settings" \
             "$zsh" -dfi "$scratch/check.zsh" "$os" "$scenario" "$system_path"
     ) 2>"$stderr" || [[ -s $stderr ]]; then
         cat "$stderr" >&2
@@ -300,6 +319,7 @@ MISE
 
 run_case linux-gnu fresh
 run_case linux-gnu local
+run_case linux-gnu mise
 run_case linux-gnu legacy
 run_case linux-gnu linked
 run_case linux-gnu relink

@@ -411,7 +411,10 @@ link_dotfile "$HOME/dotfiles/agents/AGENTS.md" ~/.claude/CLAUDE.md
 link_dotfile "$HOME/dotfiles/agents/AGENTS.md" ~/.gemini/GEMINI.md
 link_dotfile "$HOME/dotfiles/claude/agents" ~/.claude/agents
 link_dotfile "$HOME/dotfiles/skills" ~/.claude/skills
-link_dotfile "$HOME/dotfiles/hooks" ~/.claude/hooks
+# Local Claude settings can invoke scripts through an existing hooks link.
+if [[ ! -e ~/.claude/hooks ]]; then
+  link_dotfile "$HOME/dotfiles/hooks" ~/.claude/hooks
+fi
 link_dotfile "$HOME/dotfiles/skills" ~/.agents/skills
 link_dotfile "$HOME/dotfiles/skills" ~/.gemini/skills
 unfunction link_dotfile
