@@ -108,6 +108,6 @@ graph LR
 
 - `./prompts.sh` symlinks prompts to both `~/.codex` and `~/.claude/commands`
 - On macOS, `.zshrc` links the Codex, Claude, and Gemini settings in the diagram
-- On Linux, `.zshrc` links `linux/claude-settings.json` for Claude and keeps Codex and Gemini settings local. It saves any existing regular Claude settings file beside the new link as `settings.json.backup.*` and leaves independently managed settings symlinks active.
+- On Linux, `.zshrc` links `linux/claude-settings.json` for fresh Claude installations and replaces the old dotfiles settings link. Existing regular Claude settings files and independently managed symlinks stay active. Codex and Gemini settings stay local.
 - `agents/AGENTS.md` is the global guidance shared by Codex, Claude, and Gemini (`~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`, and `~/.gemini/GEMINI.md` all link to it)
 - `.zshrc` ensures the managed symlinks exist for shared config and agent tooling

@@ -1,3 +1,34 @@
+prepare_linux_config() (
+  # Serialize initialization on the existing checkout file, including the
+  # interval between unlinking the legacy .config and installing its replacement.
+  zmodload zsh/system && zsystem flock "$HOME/dotfiles/.zshrc" || return 1
+  if [[ ! -L ~/.config || "$(readlink ~/.config)" != "$HOME/dotfiles/.config" ]]; then
+    mkdir -p ~/.config
+    return
+  fi
+
+  local staged_config
+  staged_config=$(mktemp -d "$HOME/.config-dotfiles.XXXXXXXX") || return 1
+  # A world-readable source file can rely on its parent for confidentiality.
+  umask 077
+  if ! (
+    mkdir "$staged_config/.config" || exit 1
+    if [[ -f ~/.config/mise/config.toml ]]; then
+      mkdir "$staged_config/.config/mise" &&
+        cp -p ~/.config/mise/config.toml "$staged_config/.config/mise/"
+    fi
+  ); then
+    rm -rf -- "$staged_config"
+    return 1
+  fi
+  if ! (rm ~/.config && mv "$staged_config/.config" "$HOME/"); then
+    [[ -e ~/.config || -L ~/.config ]] || ln -s "$HOME/dotfiles/.config" ~/.config
+    rm -rf -- "$staged_config"
+    return 1
+  fi
+  rmdir "$staged_config"
+)
+
 case $OSTYPE in
   darwin*)
     export XDG_CONFIG_HOME="$HOME/dotfiles/.config"
@@ -7,32 +38,15 @@ case $OSTYPE in
     ;;
   linux*)
     export XDG_CONFIG_HOME="$HOME/.config"
-    # Stage the active mise config before replacing the old dotfiles link.
-    if [[ -L ~/.config && "$(readlink ~/.config)" == "$HOME/dotfiles/.config" ]]; then
-      staged_config=$(mktemp -d "$HOME/.config-dotfiles.XXXXXXXX") || return 1
-      if ! mkdir "$staged_config/.config"; then
-        rmdir "$staged_config"
-        return 1
-      fi
-      if [[ -f ~/.config/mise/config.toml ]] &&
-         ! (mkdir "$staged_config/.config/mise" && cp -p ~/.config/mise/config.toml "$staged_config/.config/mise/"); then
-        rm -rf -- "$staged_config"
-        return 1
-      fi
-      if ! (rm ~/.config && mv "$staged_config/.config" "$HOME/"); then
-        [[ -e ~/.config || -L ~/.config ]] || ln -s "$HOME/dotfiles/.config" ~/.config
-        rm -rf -- "$staged_config"
-        return 1
-      fi
-      rmdir "$staged_config"
-      unset staged_config
+    if [[ -L ~/.config || ! -d ~/.config ]]; then
+      prepare_linux_config || return 1
     fi
-    mkdir -p ~/.config
     if [[ ! -e ~/.config/git ]]; then
       ln -sfn "$HOME/dotfiles/.config/git" ~/.config/git
     fi
     ;;
 esac
+unfunction prepare_linux_config
 
 ################################
 ### znap: Zsh plugin manager
@@ -403,19 +417,14 @@ fi
 
 install_linux_claude_settings() {
   local source_settings="$HOME/dotfiles/linux/claude-settings.json"
-  local settings="$HOME/.claude/settings.json" backup
+  local settings="$HOME/.claude/settings.json"
 
   [[ -f $source_settings ]] || return 0
   if [[ -L $settings ]]; then
     # Replace only the old dotfiles link. Server-managed links can enforce policy.
     [[ $(readlink "$settings") == "$HOME/dotfiles/.claude/settings.json" ]] || return 0
-  elif [[ -f $settings ]]; then
-    backup=$(mktemp "$settings.backup.XXXXXXXX") || return 1
-    if ! cp -p "$settings" "$backup"; then
-      rm -f -- "$backup"
-      return 1
-    fi
   elif [[ -e $settings ]]; then
+    # Regular files can also contain active local policy.
     return 0
   fi
 
