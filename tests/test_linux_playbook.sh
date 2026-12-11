@@ -304,6 +304,14 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
         invalid_remote = {"url": custom_url + "/missing", "name": "broken", "branch": "main"}
         status, output = run_playbook([invalid_remote])
         assert status != 0 and "failed:" in output.split("TASK [Clone missing application checkouts]")[1]
+
+        git("-C", checkout, "remote", "set-url", "origin", fixture / "missing.git")
+        new_workspace = {"url": str(remote), "name": "new-application", "branch": "release"}
+        status, output = run_playbook([repos[0], new_workspace])
+        assert status != 0 and "Failed to fetch origin for application." in output, output
+        new_checkout = home / "new-application/release"
+        assert (new_checkout / ".git").is_dir()
+        assert git("-C", new_checkout, "rev-parse", "HEAD") == git("-C", "source", "rev-parse", "HEAD")
     else:
         assert "Linked:" not in second_run
     assert dummy_credential not in git_argv.read_text()

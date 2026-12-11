@@ -210,6 +210,7 @@
           register: workspace_fetch
           changed_when: workspace_fetch.stderr != ''
           no_log: true
+          ignore_errors: true
 
         - name: Reject inline credentials in clone URLs
           ansible.builtin.fail:
@@ -235,6 +236,13 @@
           loop_control:
             label: "{{ item.item.name }}"
           no_log: true
+
+        - name: Report workspace fetch failures
+          ansible.builtin.fail:
+            msg: "Failed to fetch origin for {{ failed_workspace_fetches | join(', ') }}."
+          when: failed_workspace_fetches | length > 0
+          vars:
+            failed_workspace_fetches: "{{ workspace_fetch.results | select('failed') | map(attribute='item.item.name') | list }}"
       vars:
         legacy_config_links:
           - path: "{{ dev_home }}/.config"
