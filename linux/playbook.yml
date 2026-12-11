@@ -4,18 +4,41 @@
   become: true
 
   vars:
+    dev_user: agent
+    dev_home: "/home/{{ dev_user }}"
+    mise_bin: "{{ dev_home }}/.local/bin/mise"
     base_packages:
       - build-essential
       - curl
-      - fd-find
+      - docker.io
       - fzf
       - git
       - neovim
-      - npm
-      - ripgrep
       - tmux
       - unzip
       - zsh
+    claude_bin: "{{ dev_home }}/.local/bin/claude"
+    # User-scope MCP servers for Claude Code. `add_args` is what follows
+    # `claude mcp add --scope user`. OAuth logins stay manual (`/mcp`).
+    claude_mcp_servers:
+      - name: mslearn
+        add_args: [--transport, http, mslearn, "https://learn.microsoft.com/api/mcp"]
+      - name: posthog
+        add_args: [--transport, http, posthog, "https://mcp-eu.posthog.com/mcp"]
+      - name: revenuecat
+        add_args: [--transport, http, revenuecat, "https://mcp.revenuecat.ai/mcp"]
+      - name: google-drive
+        add_args:
+          - --transport
+          - http
+          - --client-id
+          - 780203843669-envf26gbgk6j76klb5ngkam533ntt4rp.apps.googleusercontent.com
+          - --callback-port
+          - "33333"
+          - google-drive
+          - "https://drivemcp.googleapis.com/mcp/v1"
+      - name: rea
+        add_args: [rea, --, npx, -y, rea-agents@6.4.0, mcp]
 
   tasks:
     - name: Install base packages
@@ -24,27 +47,108 @@
         state: present
         update_cache: true
 
-    - name: Check Codex CLI
-      ansible.builtin.command: codex --version
-      register: codex_version
-      changed_when: false
-      failed_when: false
-
-    - name: Install Codex CLI
-      ansible.builtin.command: npm install -g @openai/codex
-      when: codex_version.rc != 0
-
-    - name: Check Claude Code
-      ansible.builtin.command: claude --version
-      register: claude_version
-      changed_when: false
-      failed_when: false
-
-    - name: Install Claude Code
-      ansible.builtin.command: npm install -g @anthropic-ai/claude-code
-      when: claude_version.rc != 0
+    - name: Add dev user to the docker group
+      ansible.builtin.user:
+        name: "{{ dev_user }}"
+        groups: docker
+        append: true
 
     - name: Use zsh for root
       ansible.builtin.user:
         name: root
         shell: /usr/bin/zsh
+
+    - name: Install dev user tools
+      become_user: "{{ dev_user }}"
+      block:
+        - name: Check Claude Code
+          ansible.builtin.command: "{{ claude_bin }} --version"
+          register: claude_version
+          changed_when: false
+          failed_when: false
+          check_mode: false
+
+        - name: Install Claude Code
+          ansible.builtin.shell: |
+            set -o pipefail
+            curl -fsSL https://claude.ai/install.sh | bash
+          args:
+            executable: /bin/bash
+          when: claude_version.rc != 0
+
+        - name: Check Claude Code MCP servers
+          ansible.builtin.command:
+            argv: ["{{ claude_bin }}", mcp, get, "{{ item.name }}"]
+          loop: "{{ claude_mcp_servers }}"
+          loop_control:
+            label: "{{ item.name }}"
+          register: claude_mcp_check
+          changed_when: false
+          failed_when: false
+          check_mode: false
+
+        - name: Register Claude Code MCP servers
+          ansible.builtin.command:
+            argv: "{{ [claude_bin, 'mcp', 'add', '--scope', 'user'] + item.item.add_args }}"
+          loop: "{{ claude_mcp_check.results }}"
+          loop_control:
+            label: "{{ item.item.name }}"
+          when: item.rc != 0
+
+        - name: Check Antigravity CLI
+          ansible.builtin.command: "{{ dev_home }}/.local/bin/agy --version"
+          register: agy_version
+          changed_when: false
+          failed_when: false
+          check_mode: false
+
+        - name: Install Antigravity CLI
+          ansible.builtin.shell: |
+            set -o pipefail
+            curl -fsSL https://antigravity.google/cli/install.sh | bash
+          args:
+            executable: /bin/bash
+          when: agy_version.rc != 0
+
+        - name: Check mise
+          ansible.builtin.command: "{{ mise_bin }} --version"
+          register: mise_version
+          changed_when: false
+          failed_when: false
+          check_mode: false
+
+        - name: Install mise
+          ansible.builtin.shell: |
+            set -o pipefail
+            curl -fsSL https://mise.run | sh
+          args:
+            executable: /bin/bash
+          when: mise_version.rc != 0
+
+        - name: Create mise config directory
+          ansible.builtin.file:
+            path: "{{ dev_home }}/.config/mise"
+            state: directory
+
+        - name: Copy global mise config
+          ansible.builtin.copy:
+            src: "{{ playbook_dir }}/mise.toml"
+            dest: "{{ dev_home }}/.config/mise/config.toml"
+            mode: "0644"
+
+        - name: Install mise tools
+          ansible.builtin.command: "{{ mise_bin }} install"
+          args:
+            chdir: "{{ dev_home }}"
+          register: mise_install
+          changed_when: "'all tools are installed' not in (mise_install.stdout + mise_install.stderr)"
+
+        - name: Activate mise in interactive bash
+          ansible.builtin.lineinfile:
+            path: "{{ dev_home }}/.bashrc"
+            line: 'eval "$($HOME/.local/bin/mise activate bash)"'
+
+        - name: Put mise shims on PATH for login shells
+          ansible.builtin.lineinfile:
+            path: "{{ dev_home }}/.profile"
+            line: 'export PATH="$HOME/.local/share/mise/shims:$PATH"'
