@@ -1,0 +1,9 @@
+[tools]
+node = "22"
+go = "latest"
+gh = "latest"
+jq = "latest"
+ripgrep = "latest"
+fd = "latest"
+rtk = "latest"
+"npm:@openai/codex" = "latest"

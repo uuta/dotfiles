@@ -2,20 +2,27 @@
 - name: Configure Ubuntu development server
   hosts: all
   become: true
+  gather_facts: false
 
   vars:
+    dev_user: agent
+    dev_home: "/home/{{ dev_user }}"
+    mise_bin: "{{ dev_home }}/.local/bin/mise"
+    dotfiles_dir: "{{ dev_home }}/dotfiles"
     base_packages:
       - build-essential
       - curl
-      - fd-find
+      - docker.io
       - fzf
       - git
       - neovim
-      - npm
-      - ripgrep
       - tmux
       - unzip
       - zsh
+    workspace_repos:
+      - repo: uuta/uuter
+        name: uuter
+        branch: main
 
   tasks:
     - name: Install base packages
@@ -24,27 +31,181 @@
         state: present
         update_cache: true
 
-    - name: Check Codex CLI
-      ansible.builtin.command: codex --version
-      register: codex_version
-      changed_when: false
-      failed_when: false
-
-    - name: Install Codex CLI
-      ansible.builtin.command: npm install -g @openai/codex
-      when: codex_version.rc != 0
-
-    - name: Check Claude Code
-      ansible.builtin.command: claude --version
-      register: claude_version
-      changed_when: false
-      failed_when: false
-
-    - name: Install Claude Code
-      ansible.builtin.command: npm install -g @anthropic-ai/claude-code
-      when: claude_version.rc != 0
-
     - name: Use zsh for root
       ansible.builtin.user:
         name: root
         shell: /usr/bin/zsh
+
+    - name: Use zsh and grant Docker access for the development user
+      ansible.builtin.user:
+        name: "{{ dev_user }}"
+        shell: /usr/bin/zsh
+        groups: docker
+        append: true
+
+    - name: Configure the development user
+      become_user: "{{ dev_user }}"
+      environment:
+        HOME: "{{ dev_home }}"
+        XDG_CONFIG_HOME: "{{ dev_home }}/.config"
+        PATH: "{{ dev_home }}/.local/bin:{{ dev_home }}/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin"
+        GIT_TERMINAL_PROMPT: "0"
+      block:
+        - name: Install development tools and configure Bash
+          block:
+            - name: Check development CLI versions
+              ansible.builtin.command:
+                argv: ["{{ item.bin }}", --version]
+                chdir: "{{ dev_home }}"
+              loop: "{{ dev_clis }}"
+              loop_control:
+                label: "{{ item.name }}"
+              register: cli_versions
+              changed_when: false
+              failed_when: false
+
+            - name: Install missing development CLIs
+              ansible.builtin.shell:
+                cmd: "set -o pipefail; curl -fsSL {{ item.item.url | quote }} | {{ item.item.shell }}"
+                executable: /bin/bash
+                chdir: "{{ dev_home }}"
+              loop: "{{ cli_versions.results }}"
+              loop_control:
+                label: "{{ item.item.name }}"
+              when: item.rc != 0
+
+            - name: Create the mise config directory
+              ansible.builtin.file:
+                path: "{{ dev_home }}/.config/mise"
+                state: directory
+                mode: "0755"
+
+            - name: Configure mise tools
+              ansible.builtin.copy:
+                src: mise.toml
+                dest: "{{ dev_home }}/.config/mise/config.toml"
+                mode: "0644"
+
+            - name: Install mise tools
+              ansible.builtin.command:
+                argv: ["{{ mise_bin }}", install]
+                chdir: "{{ dev_home }}"
+
+            - name: Configure mise for Bash and profile readers
+              ansible.builtin.lineinfile:
+                path: "{{ dev_home }}/{{ item.file }}"
+                line: "{{ item.line }}"
+                create: true
+              loop:
+                - file: .bashrc
+                  line: 'eval "$($HOME/.local/bin/mise activate bash)"'
+                - file: .profile
+                  line: 'export PATH="$HOME/.local/share/mise/shims:$PATH"'
+          vars:
+            dev_clis:
+              - name: Claude Code
+                bin: "{{ dev_home }}/.local/bin/claude"
+                url: https://claude.ai/install.sh
+                shell: bash
+              - name: Antigravity CLI
+                bin: "{{ dev_home }}/.local/bin/agy"
+                url: https://antigravity.google/cli/install.sh
+                shell: bash
+              - name: mise
+                bin: "{{ mise_bin }}"
+                url: https://mise.run
+                shell: sh
+
+        - name: Link the dotfiles zsh configuration
+          ansible.builtin.file:
+            src: "{{ dotfiles_dir }}/.zshrc"
+            path: "{{ dev_home }}/.zshrc"
+            state: link
+            force: true
+
+        - name: Create the Codex config directory
+          ansible.builtin.file:
+            path: "{{ dev_home }}/.codex"
+            state: directory
+            mode: "0700"
+
+        - name: Seed the portable Codex config
+          ansible.builtin.copy:
+            src: codex-config.toml
+            dest: "{{ dev_home }}/.codex/config.toml"
+            force: false
+            mode: "0600"
+
+        - name: Check for the dotfiles prompt script
+          ansible.builtin.stat:
+            path: "{{ dotfiles_dir }}/prompts.sh"
+          register: prompts_script
+
+        - name: Sync Claude and Codex prompts
+          ansible.builtin.command:
+            argv: ["{{ dotfiles_dir }}/prompts.sh"]
+          when: prompts_script.stat.exists
+          register: prompts_sync
+          changed_when: "'Linked:' in prompts_sync.stdout"
+
+        - name: Create application worktree directories
+          ansible.builtin.file:
+            path: "{{ dev_home }}/{{ item.name }}/.worktrees"
+            state: directory
+            mode: "0755"
+          loop: "{{ workspace_repos }}"
+
+        - name: Check GitHub CLI authentication
+          ansible.builtin.command: gh auth status --hostname github.com
+          register: gh_auth
+          changed_when: false
+          failed_when: false
+          no_log: true
+          when: github_workspaces | length > 0
+
+        - name: Explain how to enable GitHub workspace sync
+          ansible.builtin.debug:
+            msg: >-
+              Skipping GitHub workspace clone/fetch for {{ github_workspaces | map(attribute='name') | join(', ') }}.
+              Connect with ssh a, run gh auth login && gh auth setup-git as {{ dev_user }},
+              then re-run the playbook.
+          when: gh_auth.rc | default(0) != 0
+
+        - name: Check for existing application checkouts
+          ansible.builtin.stat:
+            path: "{{ dev_home }}/{{ item.name }}/{{ item.branch }}/.git"
+          loop: "{{ workspace_repos if (gh_auth.rc | default(1)) == 0 else workspace_repos | selectattr('url', 'defined') | list }}"
+          register: workspace_checkouts
+
+        - name: Clone missing application checkouts
+          ansible.builtin.command:
+            argv:
+              - git
+              - clone
+              - --branch
+              - "{{ item.item.branch }}"
+              - --
+              - "{{ item.item.url if item.item.url is defined else 'https://github.com/' ~ item.item.repo ~ '.git' }}"
+              - "{{ dev_home }}/{{ item.item.name }}/{{ item.item.branch }}"
+          loop: "{{ workspace_checkouts.results }}"
+          loop_control:
+            label: "{{ item.item.name }}"
+          when: not item.stat.exists
+
+        - name: Fetch existing application checkouts
+          ansible.builtin.command:
+            argv:
+              - git
+              - -C
+              - "{{ dev_home }}/{{ item.item.name }}/{{ item.item.branch }}"
+              - fetch
+              - --prune
+              - origin
+          loop: "{{ workspace_checkouts.results }}"
+          loop_control:
+            label: "{{ item.item.name }}"
+          when: item.stat.exists
+          register: workspace_fetch
+          changed_when: workspace_fetch.stderr != ''
+      vars:
+        github_workspaces: "{{ workspace_repos | selectattr('url', 'undefined') | list }}"
