@@ -51,6 +51,21 @@
         PATH: "{{ dev_home }}/.local/bin:{{ dev_home }}/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin"
         GIT_TERMINAL_PROMPT: "0"
       block:
+        - name: Inspect legacy configuration paths
+          ansible.builtin.stat:
+            path: "{{ item.path }}"
+            follow: false
+          loop: "{{ legacy_config_links }}"
+          register: legacy_configs
+
+        - name: Unlink legacy dotfiles configuration
+          ansible.builtin.file:
+            path: "{{ item.item.path }}"
+            state: absent
+            follow: false
+          loop: "{{ legacy_configs.results }}"
+          when: item.stat.lnk_target | default('') == item.item.target
+
         - name: Install development tools and configure Bash
           block:
             - name: Check development CLI versions
@@ -154,6 +169,7 @@
             state: directory
             mode: "0755"
           loop: "{{ workspace_repos }}"
+          no_log: true
 
         - name: Check GitHub CLI authentication
           ansible.builtin.command: gh auth status --hostname github.com
@@ -176,6 +192,7 @@
             path: "{{ dev_home }}/{{ item.name }}/{{ item.branch }}/.git"
           loop: "{{ workspace_repos if (gh_auth.rc | default(1)) == 0 else workspace_repos | selectattr('url', 'defined') | list }}"
           register: workspace_checkouts
+          no_log: true
 
         - name: Clone missing application checkouts
           ansible.builtin.command:
@@ -191,6 +208,7 @@
           loop_control:
             label: "{{ item.item.name }}"
           when: not item.stat.exists
+          no_log: true
 
         - name: Fetch existing application checkouts
           ansible.builtin.command:
@@ -207,5 +225,11 @@
           when: item.stat.exists
           register: workspace_fetch
           changed_when: workspace_fetch.stderr != ''
+          no_log: true
       vars:
+        legacy_config_links:
+          - path: "{{ dev_home }}/.config"
+            target: "{{ dotfiles_dir }}/.config"
+          - path: "{{ dev_home }}/.codex/config.toml"
+            target: "{{ dotfiles_dir }}/codex/config.toml"
         github_workspaces: "{{ workspace_repos | selectattr('url', 'undefined') | list }}"

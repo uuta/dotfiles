@@ -40,7 +40,12 @@ assert user["ansible.builtin.user"] == {
 assert development["become_user"] == "{{ dev_user }}"
 assert development["environment"]["HOME"] == "{{ dev_home }}"
 assert "{{ dev_home }}/.local/share/mise/shims" in development["environment"]["PATH"]
-tools, *bootstrap = development["block"]
+inspect_legacy, unlink_legacy, tools, *bootstrap = development["block"]
+legacy_links = development["vars"]["legacy_config_links"]
+assert inspect_legacy["loop"] == "{{ legacy_config_links }}"
+assert inspect_legacy["ansible.builtin.stat"]["follow"] is False
+assert unlink_legacy["when"] == "item.stat.lnk_target | default('') == item.item.target"
+assert unlink_legacy["ansible.builtin.file"]["state"] == "absent"
 assert {cli["name"]: (cli["url"], cli["shell"]) for cli in tools["vars"]["dev_clis"]} == {
     "Claude Code": ("https://claude.ai/install.sh", "bash"),
     "Antigravity CLI": ("https://antigravity.google/cli/install.sh", "bash"),
@@ -54,6 +59,9 @@ auth = tasks["Check GitHub CLI authentication"]
 hint = tasks["Explain how to enable GitHub workspace sync"]["ansible.builtin.debug"]["msg"]
 clone = tasks["Clone missing application checkouts"]
 fetch = tasks["Fetch existing application checkouts"]
+for workspace_task in (tasks["Create application worktree directories"],
+                       tasks["Check for existing application checkouts"], clone, fetch):
+    assert workspace_task["no_log"] is True
 assert link == {"src": "{{ dotfiles_dir }}/.zshrc", "path": "{{ dev_home }}/.zshrc",
                 "state": "link", "force": True}
 assert seed["force"] is False and seed["dest"] == "{{ dev_home }}/.codex/config.toml"
@@ -86,8 +94,20 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
     prompt.write_text("Fixture prompt\n")
     (dotfiles / ".zshrc").touch()
     (home / ".zshrc").write_text("# old configuration\n")
+    legacy_mise = dotfiles / ".config/mise/config.toml"
+    legacy_codex = dotfiles / "codex/config.toml"
+    legacy_mise.parent.mkdir(parents=True)
+    legacy_codex.parent.mkdir()
+    legacy_mise.write_text("# legacy mise config\n")
+    legacy_codex.write_text("# legacy Codex config\n")
+    (home / ".config").symlink_to(dotfiles / ".config")
+    codex = home / ".codex/config.toml"
+    codex.parent.mkdir()
+    codex.symlink_to(legacy_codex)
+    local_mise = home / ".config/mise/config.toml"
     shutil.copy2("prompts.sh", dotfiles)
     shutil.copy2(config, fixture)
+    shutil.copy2("linux/mise.toml", fixture)
 
     env = {
         "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
@@ -95,8 +115,11 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
         "GIT_ALLOW_PROTOCOL": "file", "GIT_TERMINAL_PROMPT": "0",
     }
 
+    def capture(*args):
+        return subprocess.run(args, cwd=fixture, env=env, text=True, capture_output=True)
+
     def run(*args):
-        result = subprocess.run(args, cwd=fixture, env=env, text=True, capture_output=True)
+        result = capture(*args)
         if result.returncode:
             raise AssertionError(f"{args}: {result.stdout}{result.stderr}")
         return result.stdout
@@ -109,7 +132,10 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
     git("init", "--initial-branch=release", "source")
     git("config", "--global", "user.name", "Fixture")
     git("config", "--global", "user.email", "fixture@example.invalid")
-    git("config", "--global", f"url.{remote}.insteadOf", "https://github.com/uuta/uuter.git")
+    dummy_credential = "fixture-credential-never-log"
+    custom_url = f"https://fixture:{dummy_credential}@example.invalid/repository.git"
+    for url in ("https://github.com/uuta/uuter.git", custom_url):
+        git("config", "--global", "--add", f"url.{remote}.insteadOf", url)
     source_file = fixture / "source/file.txt"
     source_file.write_text("initial\n")
     git("-C", "source", "add", "file.txt")
@@ -117,27 +143,45 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
     git("-C", "source", "push", remote, "release", "release:main", "release:stale")
 
     repos = [
-        {"url": str(remote), "name": "application", "branch": "release"},
+        {"url": custom_url, "name": "application", "branch": "release"},
         *play["vars"]["workspace_repos"],
     ]
     checkout = home / "application/release"
-    codex = home / ".codex/config.toml"
     ansible = shutil.which("ansible-playbook")
     if ansible:
-        # Keep the real user bootstrap/workspace tasks. Remove the system and installer tasks.
+        # Keep the real upgrade, config copy, and workspace tasks. Skip system and installer tasks.
         play["tasks"] = [development]
         play["become"] = False
-        development["block"] = bootstrap
-        play["vars"].update(dev_home=str(home), workspace_repos=repos)
-        (fixture / "fixture.yml").write_text(json.dumps(plays))
+        mise_config_tasks = [task for task in tools["block"]
+                             if task["name"] in ("Create the mise config directory", "Configure mise tools")]
+        assert len(mise_config_tasks) == 2
+        development["block"] = [inspect_legacy, unlink_legacy, *mise_config_tasks, *bootstrap]
+        play["vars"]["dev_home"] = str(home)
         (fixture / "ansible.cfg").write_text("[defaults]\n")
         env["ANSIBLE_CONFIG"] = str(fixture / "ansible.cfg")
 
+    def run_playbook(workspaces):
+        play["vars"]["workspace_repos"] = workspaces
+        (fixture / "fixture.yml").write_text(json.dumps(plays))
+        result = capture(ansible, "-i", "localhost,", "-c", "local", "-v", "fixture.yml")
+        output = result.stdout + result.stderr
+        assert dummy_credential not in output, "Ansible exposed the dummy URL credential"
+        return result.returncode, output
+
     def provision():
         if ansible:
-            return run(ansible, "-i", "localhost,", "-c", "local", "fixture.yml")
+            status, output = run_playbook(repos)
+            assert status == 0, output
+            return output
 
         # Offline fallback with the real command arguments and force-false copy semantics.
+        for link_spec in legacy_links:
+            path = Path(link_spec["path"].replace("{{ dev_home }}", str(home)))
+            target = link_spec["target"].replace("{{ dotfiles_dir }}", str(dotfiles))
+            if path.is_symlink() and str(path.readlink()) == target:
+                path.unlink()
+        local_mise.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(fixture / "mise.toml", local_mise)
         if not (home / ".zshrc").is_symlink():
             (home / ".zshrc").unlink()
             (home / ".zshrc").symlink_to(dotfiles / ".zshrc")
@@ -176,6 +220,9 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
     assert (home / ".claude/commands/nested/demo.md").readlink() == prompt
     assert (home / ".codex/prompts/nested_demo.md").readlink() == prompt
     assert not codex.is_symlink() and codex.read_bytes() == config.read_bytes()
+    assert not (home / ".config").is_symlink() and local_mise.read_bytes() == Path("linux/mise.toml").read_bytes()
+    assert legacy_mise.read_text() == "# legacy mise config\n"
+    assert legacy_codex.read_text() == "# legacy Codex config\n"
     if ansible:
         assert "TASK [Sync Claude and Codex prompts]" in first_run
         assert "changed: [localhost]" in first_run.split("TASK [Sync Claude and Codex prompts]")[1].split("TASK [")[0]
@@ -199,6 +246,9 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
     assert not codex.is_symlink() and codex.read_text() == trust
     if ansible:
         assert "ok: [localhost]" in second_run.split("TASK [Sync Claude and Codex prompts]")[1].split("TASK [")[0]
+        invalid_remote = {"url": custom_url + "/missing", "name": "broken", "branch": "main"}
+        status, output = run_playbook([invalid_remote])
+        assert status != 0 and "failed:" in output.split("TASK [Clone missing application checkouts]")[1]
     else:
         assert "Linked:" not in second_run
     print(f"Offline fixture passed ({'Ansible' if ansible else 'contract simulation'})")

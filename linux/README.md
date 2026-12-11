@@ -21,7 +21,8 @@ installs Claude Code and Antigravity CLI, and installs Codex and development too
 through mise. It links `~/.zshrc` to the checkout and syncs prompts with
 `prompts.sh`. Keep server-local Codex settings and trust entries in
 `~/.codex/config.toml`. The playbook seeds this file on first use and preserves it
-on later runs.
+on later runs. On upgrade, it replaces the old dotfiles links for `~/.config`
+and `~/.codex/config.toml` before writing the local mise and Codex configs.
 
 ## Authenticate and sync applications
 
@@ -71,3 +72,5 @@ Run `sudo ansible-playbook -i 'localhost,' -c local linux/playbook.yml -e @works
 with the path to that file. An entry can use an explicit `url` instead of `repo`
 for a custom Git remote or local repository. Explicit URLs bypass the GitHub CLI
 authentication check and use any credentials required by their own remote.
+Ansible suppresses workspace task details to keep remote credentials out of
+playbook output.
