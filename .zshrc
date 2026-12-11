@@ -1,33 +1,14 @@
-prepare_linux_config() (
-  # Serialize initialization on the existing checkout file, including the
-  # interval between unlinking the legacy .config and installing its replacement.
-  zmodload zsh/system && zsystem flock "$HOME/dotfiles/.zshrc" || return 1
-  if [[ ! -L ~/.config || "$(readlink ~/.config)" != "$HOME/dotfiles/.config" ]]; then
-    mkdir -p ~/.config
-    return
+# Update managed links while leaving standalone user files and directories active.
+link_dotfile() {
+  local source_path=$1 destination=$2
+  [[ -e $source_path ]] || return 0
+  if [[ -L $destination ]]; then
+    [[ $(readlink "$destination") != "$source_path" ]] || return 0
+  elif [[ -e $destination ]]; then
+    return 0
   fi
-
-  local staged_config
-  staged_config=$(mktemp -d "$HOME/.config-dotfiles.XXXXXXXX") || return 1
-  # A world-readable source file can rely on its parent for confidentiality.
-  umask 077
-  if ! (
-    mkdir "$staged_config/.config" || exit 1
-    if [[ -f ~/.config/mise/config.toml ]]; then
-      mkdir "$staged_config/.config/mise" &&
-        cp -p ~/.config/mise/config.toml "$staged_config/.config/mise/"
-    fi
-  ); then
-    rm -rf -- "$staged_config"
-    return 1
-  fi
-  if ! (rm ~/.config && mv "$staged_config/.config" "$HOME/"); then
-    [[ -e ~/.config || -L ~/.config ]] || ln -s "$HOME/dotfiles/.config" ~/.config
-    rm -rf -- "$staged_config"
-    return 1
-  fi
-  rmdir "$staged_config"
-)
+  ln -sfn "$source_path" "$destination"
+}
 
 case $OSTYPE in
   darwin*)
@@ -35,18 +16,18 @@ case $OSTYPE in
     if [[ -L ~/.config || ! -e ~/.config ]]; then
       ln -sfn "$XDG_CONFIG_HOME" ~/.config
     fi
+    link_dotfile "$HOME/dotfiles/.config/nvim" ~/.config/nvim
     ;;
   linux*)
     export XDG_CONFIG_HOME="$HOME/.config"
-    if [[ -L ~/.config || ! -d ~/.config ]]; then
-      prepare_linux_config || return 1
-    fi
-    if [[ ! -e ~/.config/git ]]; then
-      ln -sfn "$HOME/dotfiles/.config/git" ~/.config/git
+    # Leave an existing config symlink and the files it exposes in place.
+    if [[ ! -L ~/.config ]]; then
+      mkdir -p ~/.config
+      link_dotfile "$HOME/dotfiles/.config/git" ~/.config/git
+      link_dotfile "$HOME/dotfiles/.config/nvim" ~/.config/nvim
     fi
     ;;
 esac
-unfunction prepare_linux_config
 
 ################################
 ### znap: Zsh plugin manager
@@ -311,15 +292,7 @@ alias tm-a='tmux attach -t'
 ## silicon
 alias sl='silicon --from-clipboard -l rs --to-clipboard'
 
-# On macOS the whole .config link may already expose nvim.
-if [[ ! -e ~/.config/nvim ]]; then
-  ln -sfn "$HOME/dotfiles/.config/nvim" ~/.config/nvim
-fi
-
-# Keep a standalone tmux config if one already exists.
-if [[ -L ~/.tmux.conf || ! -e ~/.tmux.conf ]]; then
-  ln -sfn "$HOME/dotfiles/.tmux.conf" ~/.tmux.conf
-fi
+link_dotfile "$HOME/dotfiles/.tmux.conf" ~/.tmux.conf
 
 ## peco
 function peco-history-selection() {
@@ -363,9 +336,7 @@ compinit
 export LSCOLORS=exfxcxdxbxegedabagacad
 export LS_COLORS='di=34:ln=35:so=32:pi=33:ex=31:bd=46;34:cd=43;34:su=41;30:sg=46;30:tw=42;30:ow=43;30'
 
-if [[ -L ~/.zshrc || ! -e ~/.zshrc ]]; then
-  ln -sfn "$HOME/dotfiles/.zshrc" ~/.zshrc
-fi
+link_dotfile "$HOME/dotfiles/.zshrc" ~/.zshrc
 
 alias f="flutter"
 
@@ -415,39 +386,15 @@ if (( $+commands[gh] )); then
   eval "$(gh completion -s zsh)"
 fi
 
-install_linux_claude_settings() {
-  local source_settings="$HOME/dotfiles/linux/claude-settings.json"
-  local settings="$HOME/.claude/settings.json"
-
-  [[ -f $source_settings ]] || return 0
-  if [[ -L $settings ]]; then
-    # Replace only the old dotfiles link. Server-managed links can enforce policy.
-    [[ $(readlink "$settings") == "$HOME/dotfiles/.claude/settings.json" ]] || return 0
-  elif [[ -e $settings ]]; then
-    # Regular files can also contain active local policy.
-    return 0
-  fi
-
-  mkdir -p ~/.claude && ln -sfn "$source_settings" "$settings"
-}
-
+mkdir -p ~/.codex ~/.claude ~/.gemini ~/.agents
 case $OSTYPE in
   darwin*)
-    if [[ -f ~/dotfiles/.claude/settings.json ]]; then
-      mkdir -p ~/.claude
-      ln -sf "$HOME/dotfiles/.claude/settings.json" ~/.claude/settings.json
-    fi
-    if [[ -f ~/dotfiles/codex/config.toml ]]; then
-      mkdir -p ~/.codex
-      ln -sf "$HOME/dotfiles/codex/config.toml" ~/.codex/config.toml
-    fi
-    if [[ -f ~/dotfiles/gemini/settings.json ]]; then
-      mkdir -p ~/.gemini
-      ln -sf "$HOME/dotfiles/gemini/settings.json" ~/.gemini/settings.json
-    fi
+    link_dotfile "$HOME/dotfiles/.claude/settings.json" ~/.claude/settings.json
+    link_dotfile "$HOME/dotfiles/codex/config.toml" ~/.codex/config.toml
+    link_dotfile "$HOME/dotfiles/gemini/settings.json" ~/.gemini/settings.json
     ;;
   linux*)
-    install_linux_claude_settings || return 1
+    link_dotfile "$HOME/dotfiles/linux/claude-settings.json" ~/.claude/settings.json
     # Unlink only the managed macOS configs left by older versions.
     if [[ -L ~/.codex/config.toml && "$(readlink ~/.codex/config.toml)" == "$HOME/dotfiles/codex/config.toml" ]]; then
       rm -f ~/.codex/config.toml
@@ -457,42 +404,17 @@ case $OSTYPE in
     fi
     ;;
 esac
-unfunction install_linux_claude_settings
 
-# shared agent instructions: Codex, Claude, and Gemini read the same file
-if [ -f "$HOME/dotfiles/agents/AGENTS.md" ]; then
-    mkdir -p "$HOME/.codex" "$HOME/.claude" "$HOME/.gemini"
-    ln -sf "$HOME/dotfiles/agents/AGENTS.md" "$HOME/.codex/AGENTS.md"
-    ln -sf "$HOME/dotfiles/agents/AGENTS.md" "$HOME/.claude/CLAUDE.md"
-    ln -sf "$HOME/dotfiles/agents/AGENTS.md" "$HOME/.gemini/GEMINI.md"
-fi
-
-# symbolic link for Claude agents and skills
-if [ ! -e "$HOME/.claude/agents" ] || { [ -L "$HOME/.claude/agents" ] && [ "$(readlink "$HOME/.claude/agents")" != "$HOME/dotfiles/claude/agents" ]; }; then
-    ln -sfn "$HOME/dotfiles/claude/agents" "$HOME/.claude/agents"
-fi
-
-if [ ! -e "$HOME/.claude/skills" ]; then
-    ln -sfn "$HOME/dotfiles/skills" "$HOME/.claude/skills"
-fi
-
-if [ ! -e "$HOME/.claude/hooks" ]; then
-    ln -sfn "$HOME/dotfiles/hooks" "$HOME/.claude/hooks"
-fi
-
-# symbolic link for Codex/ChatGPT skills
-mkdir -p "$HOME/.agents"
-# Keep correct links intact; concurrent shells must not follow the destination
-# symlink and accidentally create dotfiles/skills/skills.
-if [ ! -e "$HOME/.agents/skills" ] || { [ -L "$HOME/.agents/skills" ] && [ "$(readlink "$HOME/.agents/skills")" != "$HOME/dotfiles/skills" ]; }; then
-    ln -sfn "$HOME/dotfiles/skills" "$HOME/.agents/skills"
-fi
-
-# symbolic link for Gemini skills
-mkdir -p "$HOME/.gemini"
-if [ ! -e "$HOME/.gemini/skills" ] || { [ -L "$HOME/.gemini/skills" ] && [ "$(readlink "$HOME/.gemini/skills")" != "$HOME/dotfiles/skills" ]; }; then
-    ln -sfn "$HOME/dotfiles/skills" "$HOME/.gemini/skills"
-fi
+# Shared agent instructions and tooling.
+link_dotfile "$HOME/dotfiles/agents/AGENTS.md" ~/.codex/AGENTS.md
+link_dotfile "$HOME/dotfiles/agents/AGENTS.md" ~/.claude/CLAUDE.md
+link_dotfile "$HOME/dotfiles/agents/AGENTS.md" ~/.gemini/GEMINI.md
+link_dotfile "$HOME/dotfiles/claude/agents" ~/.claude/agents
+link_dotfile "$HOME/dotfiles/skills" ~/.claude/skills
+link_dotfile "$HOME/dotfiles/hooks" ~/.claude/hooks
+link_dotfile "$HOME/dotfiles/skills" ~/.agents/skills
+link_dotfile "$HOME/dotfiles/skills" ~/.gemini/skills
+unfunction link_dotfile
 
 if [ -d "$HOME/.gemini/antigravity" ]; then
     if [ ! -e "$HOME/.gemini/antigravity/skills" ] || { [ -L "$HOME/.gemini/antigravity/skills" ] && [ "$(readlink "$HOME/.gemini/antigravity/skills")" != "$HOME/dotfiles/skills" ]; }; then
