@@ -1,0 +1,9 @@
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"
+web_search = "live"
+personality = "pragmatic"
+
+[sandbox_workspace_write]
+network_access = true
