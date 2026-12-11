@@ -1,8 +1,15 @@
 # dotfiles
 
-Personal macOS development environment configuration.
+Personal development environment configuration for macOS and Linux.
 
 ## Getting Started
+
+Clone this repository to `~/dotfiles` on either platform. In zsh, run
+`source ~/dotfiles/.zshrc` to set up shared aliases, plugins, and symlinks.
+Linux uses a real `~/.config` directory for tools such as mise and leaves any
+existing `~/.config` symlink in place.
+
+For macOS tools and initial setup:
 
 ```shell
 # Initial setup (Homebrew, Rust toolchain, GitHub auth)
@@ -101,7 +108,7 @@ graph LR
 ```
 
 - `./prompts.sh` symlinks prompts to both `~/.codex` and `~/.claude/commands`
-- `codex/config.toml` is the dotfiles-owned Codex user configuration
-- `gemini/settings.json` is the dotfiles-owned Gemini user configuration
+- On macOS, `.zshrc` creates or updates the Codex, Claude, and Gemini settings links in the diagram. Existing regular settings files stay active.
+- On Linux, `.zshrc` links `linux/claude-settings.json` when the destination is absent or already a symlink. Existing regular Claude settings files stay active, and Codex and Gemini settings stay local.
 - `agents/AGENTS.md` is the global guidance shared by Codex, Claude, and Gemini (`~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`, and `~/.gemini/GEMINI.md` all link to it)
 - `.zshrc` ensures the managed symlinks exist for shared config and agent tooling

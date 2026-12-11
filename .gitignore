@@ -32,5 +32,6 @@
 test/node_modules/
 skills/browser-interactive/node_modules/
 .worktrees/
+tmp/
 __pycache__/
 *.pyc
