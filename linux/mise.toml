@@ -1,0 +1,11 @@
+# Global mise config for the Linux dev server (~/.config/mise/config.toml).
+# apt owns system packages and services; mise owns developer tools and runtimes.
+[tools]
+node = "22"
+go = "latest"
+gh = "latest"
+jq = "latest"
+ripgrep = "latest"
+fd = "latest"
+rtk = "latest"
+"npm:@openai/codex" = "latest"
