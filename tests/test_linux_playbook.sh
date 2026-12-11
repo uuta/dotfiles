@@ -61,9 +61,9 @@ seed = tasks["Seed the portable Codex config"]["ansible.builtin.copy"]
 prompts = tasks["Sync Claude and Codex prompts"]
 auth = tasks["Check GitHub CLI authentication"]
 hint = tasks["Explain how to enable GitHub workspace sync"]["ansible.builtin.debug"]["msg"]
-reject_urls = tasks["Reject inline credentials in HTTP workspace URLs"]
+reject_urls = tasks["Reject inline credentials in clone URLs"]
 assert "Git credential helper" in reject_urls["ansible.builtin.fail"]["msg"]
-assert bootstrap.index(reject_urls) < bootstrap.index(tasks["Create application worktree directories"])
+assert reject_urls["when"].startswith("missing_workspace_checkouts | ")
 url_pattern = reject_urls["when"].split("select('match', '")[1].split("')")[0]
 clone = tasks["Clone missing application checkouts"]
 fetch = tasks["Fetch existing application checkouts"]
@@ -76,7 +76,12 @@ assert seed["force"] is False and seed["dest"] == "{{ dev_home }}/.codex/config.
 assert prompts["when"] == "prompts_script.stat.exists"
 assert prompts["changed_when"] == "'Linked:' in prompts_sync.stdout"
 assert auth["failed_when"] is False and "gh auth login && gh auth setup-git" in hint
-assert clone["when"] == "not item.stat.exists" and fetch["when"] == "item.stat.exists"
+assert bootstrap.index(tasks["Create application worktree directories"]) < bootstrap.index(reject_urls)
+assert bootstrap.index(fetch) < bootstrap.index(reject_urls) < bootstrap.index(clone)
+assert development["vars"]["missing_workspace_checkouts"] == (
+    "{{ workspace_checkouts.results | rejectattr('stat.exists') | list }}"
+)
+assert clone["loop"] == "{{ missing_workspace_checkouts }}" and fetch["when"] == "item.stat.exists"
 assert fetch["ansible.builtin.command"]["argv"] == [
     "git", "-C", "{{ dev_home }}/{{ item.item.name }}/{{ item.item.branch }}", "fetch", "--prune", "origin",
 ]
@@ -155,7 +160,10 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
     dummy_credential = "fixture-credential-never-log"
     custom_url = "https://example.invalid/repository.git"
     credential_url = f"https://fixture:{dummy_credential}@example.invalid/repository.git"
-    for invalid_url in (credential_url, f"https://{dummy_credential}@example.invalid/repository.git",
+    ftps_credential_url = f"ftps://fixture:{dummy_credential}@example.invalid/repository.git"
+    for invalid_url in (credential_url, ftps_credential_url,
+                        f"https://{dummy_credential}@example.invalid/repository.git",
+                        f"ftps::{ftps_credential_url}",
                         f"https::{credential_url}", f"{custom_url}?token={dummy_credential}"):
         assert re.match(url_pattern, invalid_url)
     assert not re.match(url_pattern, custom_url)
@@ -266,9 +274,17 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
     git("-C", "source", "commit", "-am", "Update")
     git("-C", "source", "push", remote, "release", ":stale")
     (home / "authenticated").touch()
+    application_worktrees = home / "application/.worktrees"
+    application_worktrees.rmdir()
+    unused_url = custom_url + "?unused=1#fragment"
+    assert re.match(url_pattern, unused_url)
+    repos[0]["url"] = unused_url
 
     second_run = provision()
     assert "gh auth login && gh auth setup-git" not in second_run
+    assert application_worktrees.is_dir()
+    assert unused_url not in git_argv.read_text()
+    assert git("-C", checkout, "config", "--local", "--get", "remote.origin.url") == custom_url
     assert git("-C", home / "uuter/main", "branch", "--show-current") == "main"
     assert git("-C", checkout, "rev-parse", "HEAD") == original_head
     assert git("-C", checkout, "rev-parse", "origin/release") == git("-C", "source", "rev-parse", "HEAD")
@@ -277,12 +293,14 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
     assert not codex.is_symlink() and codex.read_text() == trust
     if ansible:
         assert "ok: [localhost]" in second_run.split("TASK [Sync Claude and Codex prompts]")[1].split("TASK [")[0]
-        before_rejection = git_argv.read_text()
-        rejected_remote = {"url": credential_url, "name": "rejected", "branch": "main"}
-        status, output = run_playbook([rejected_remote])
-        assert status != 0 and "Configure a Git credential helper" in output
-        assert git_argv.read_text() == before_rejection
-        assert not (home / "rejected").exists()
+        for scheme, url in (("https", credential_url), ("ftps", ftps_credential_url)):
+            before_rejection = git_argv.read_text()
+            name = f"rejected-{scheme}"
+            status, output = run_playbook([{"url": url, "name": name, "branch": "main"}])
+            assert status != 0 and "Configure a Git credential helper" in output
+            assert git_argv.read_text() == before_rejection
+            assert (home / name / ".worktrees").is_dir()
+            assert not (home / name / "main").exists()
         invalid_remote = {"url": custom_url + "/missing", "name": "broken", "branch": "main"}
         status, output = run_playbook([invalid_remote])
         assert status != 0 and "failed:" in output.split("TASK [Clone missing application checkouts]")[1]

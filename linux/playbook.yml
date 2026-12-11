@@ -163,15 +163,6 @@
           register: prompts_sync
           changed_when: "'Linked:' in prompts_sync.stdout"
 
-        - name: Reject inline credentials in HTTP workspace URLs
-          ansible.builtin.fail:
-            msg: >-
-              Use HTTP(S) workspace URLs without credentials, query strings, or fragments.
-              Configure a Git credential helper as {{ dev_user }} and re-run the playbook.
-          when: >-
-            workspace_repos | selectattr('url', 'defined') | map(attribute='url')
-            | select('match', '(?i)^(?:https?::)?https?://(?:[^/?#]*@|[^?#]*[?#])') | list | length > 0
-
         - name: Create application worktree directories
           ansible.builtin.file:
             path: "{{ dev_home }}/{{ item.name }}/.worktrees"
@@ -203,22 +194,6 @@
           register: workspace_checkouts
           no_log: true
 
-        - name: Clone missing application checkouts
-          ansible.builtin.command:
-            argv:
-              - git
-              - clone
-              - --branch
-              - "{{ item.item.branch }}"
-              - --
-              - "{{ item.item.url if item.item.url is defined else 'https://github.com/' ~ item.item.repo ~ '.git' }}"
-              - "{{ dev_home }}/{{ item.item.name }}/{{ item.item.branch }}"
-          loop: "{{ workspace_checkouts.results }}"
-          loop_control:
-            label: "{{ item.item.name }}"
-          when: not item.stat.exists
-          no_log: true
-
         - name: Fetch existing application checkouts
           ansible.builtin.command:
             argv:
@@ -235,6 +210,31 @@
           register: workspace_fetch
           changed_when: workspace_fetch.stderr != ''
           no_log: true
+
+        - name: Reject inline credentials in clone URLs
+          ansible.builtin.fail:
+            msg: >-
+              Use HTTP(S) and FTP(S) clone URLs without credentials, query strings, or fragments.
+              Configure a Git credential helper as {{ dev_user }} and re-run the playbook.
+          when: >-
+            missing_workspace_checkouts | map(attribute='item') | selectattr('url', 'defined') | map(attribute='url')
+            | select('match', '(?i)^(?:(?:https?|ftps?)::)?(?:https?|ftps?)://(?:[^/?#]*@|[^?#]*[?#])')
+            | list | length > 0
+
+        - name: Clone missing application checkouts
+          ansible.builtin.command:
+            argv:
+              - git
+              - clone
+              - --branch
+              - "{{ item.item.branch }}"
+              - --
+              - "{{ item.item.url if item.item.url is defined else 'https://github.com/' ~ item.item.repo ~ '.git' }}"
+              - "{{ dev_home }}/{{ item.item.name }}/{{ item.item.branch }}"
+          loop: "{{ missing_workspace_checkouts }}"
+          loop_control:
+            label: "{{ item.item.name }}"
+          no_log: true
       vars:
         legacy_config_links:
           - path: "{{ dev_home }}/.config"
@@ -242,3 +242,4 @@
           - path: "{{ dev_home }}/.codex/config.toml"
             target: "{{ dotfiles_dir }}/codex/config.toml"
         github_workspaces: "{{ workspace_repos | selectattr('url', 'undefined') | list }}"
+        missing_workspace_checkouts: "{{ workspace_checkouts.results | rejectattr('stat.exists') | list }}"

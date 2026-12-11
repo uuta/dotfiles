@@ -77,5 +77,6 @@ authentication check.
 For a private HTTPS remote, use a plain URL such as
 `https://git.example.com/team/app.git`. Configure your provider's Git credential
 helper as `agent`, then run `git ls-remote https://git.example.com/team/app.git`
-interactively to authenticate and verify access before provisioning. The playbook
-rejects HTTP(S) URLs containing user information, query strings, or fragments.
+interactively to authenticate and verify access before provisioning. For new
+clones, the playbook rejects HTTP(S) and FTP(S) URLs with user information, query
+strings, or fragments. Existing checkouts fetch from their configured `origin`.
