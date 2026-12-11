@@ -1,6 +1,3 @@
-# User-installed tools must be visible before mise activation.
-export PATH="$HOME/.local/bin:$HOME/.local/share/u-agents/bin:$PATH"
-
 case $OSTYPE in
   darwin*)
     export XDG_CONFIG_HOME="$HOME/dotfiles/.config"
@@ -10,9 +7,25 @@ case $OSTYPE in
     ;;
   linux*)
     export XDG_CONFIG_HOME="$HOME/.config"
-    # Remove the old dotfiles link so local configs live outside the checkout.
+    # Stage the active mise config before replacing the old dotfiles link.
     if [[ -L ~/.config && "$(readlink ~/.config)" == "$HOME/dotfiles/.config" ]]; then
-      rm -f ~/.config
+      staged_config=$(mktemp -d "$HOME/.config-dotfiles.XXXXXXXX") || return 1
+      if ! mkdir "$staged_config/.config"; then
+        rmdir "$staged_config"
+        return 1
+      fi
+      if [[ -f ~/.config/mise/config.toml ]] &&
+         ! (mkdir "$staged_config/.config/mise" && cp -p ~/.config/mise/config.toml "$staged_config/.config/mise/"); then
+        rm -rf -- "$staged_config"
+        return 1
+      fi
+      if ! (rm ~/.config && mv "$staged_config/.config" "$HOME/"); then
+        [[ -e ~/.config || -L ~/.config ]] || ln -s "$HOME/dotfiles/.config" ~/.config
+        rm -rf -- "$staged_config"
+        return 1
+      fi
+      rmdir "$staged_config"
+      unset staged_config
     fi
     mkdir -p ~/.config
     if [[ ! -e ~/.config/git ]]; then
@@ -83,6 +96,8 @@ export PATH="$HOME/.cache/.bun/bin:$PATH"
 export WEZTERM_CONFIG_FILE="$HOME/dotfiles/.config/WezTerm/wezterm.lua"
 export WEZTERM_CONFIG_DIR="$HOME/dotfiles/.config/WezTerm"
 
+# User-installed tools must take precedence when mise activates.
+export PATH="$HOME/.local/bin:$HOME/.local/share/u-agents/bin:$PATH"
 if (( $+commands[mise] )); then
   eval "$(mise activate zsh)"
 fi
@@ -386,9 +401,33 @@ if (( $+commands[gh] )); then
   eval "$(gh completion -s zsh)"
 fi
 
+install_linux_claude_settings() {
+  local source_settings="$HOME/dotfiles/linux/claude-settings.json"
+  local settings="$HOME/.claude/settings.json" backup
+
+  [[ -f $source_settings ]] || return 0
+  if [[ -L $settings ]]; then
+    # Replace only the old dotfiles link. Server-managed links can enforce policy.
+    [[ $(readlink "$settings") == "$HOME/dotfiles/.claude/settings.json" ]] || return 0
+  elif [[ -f $settings ]]; then
+    backup=$(mktemp "$settings.backup.XXXXXXXX") || return 1
+    if ! cp -p "$settings" "$backup"; then
+      rm -f -- "$backup"
+      return 1
+    fi
+  elif [[ -e $settings ]]; then
+    return 0
+  fi
+
+  mkdir -p ~/.claude && ln -sfn "$source_settings" "$settings"
+}
+
 case $OSTYPE in
   darwin*)
-    claude_settings="$HOME/dotfiles/.claude/settings.json"
+    if [[ -f ~/dotfiles/.claude/settings.json ]]; then
+      mkdir -p ~/.claude
+      ln -sf "$HOME/dotfiles/.claude/settings.json" ~/.claude/settings.json
+    fi
     if [[ -f ~/dotfiles/codex/config.toml ]]; then
       mkdir -p ~/.codex
       ln -sf "$HOME/dotfiles/codex/config.toml" ~/.codex/config.toml
@@ -399,7 +438,7 @@ case $OSTYPE in
     fi
     ;;
   linux*)
-    claude_settings="$HOME/dotfiles/linux/claude-settings.json"
+    install_linux_claude_settings || return 1
     # Unlink only the managed macOS configs left by older versions.
     if [[ -L ~/.codex/config.toml && "$(readlink ~/.codex/config.toml)" == "$HOME/dotfiles/codex/config.toml" ]]; then
       rm -f ~/.codex/config.toml
@@ -409,13 +448,7 @@ case $OSTYPE in
     fi
     ;;
 esac
-
-# A standalone Linux Claude config may contain machine-local settings.
-if [[ -f $claude_settings && ( $OSTYPE == darwin* || -L ~/.claude/settings.json || ! -e ~/.claude/settings.json ) ]]; then
-  mkdir -p ~/.claude
-  ln -sf "$claude_settings" ~/.claude/settings.json
-fi
-unset claude_settings
+unfunction install_linux_claude_settings
 
 # shared agent instructions: Codex, Claude, and Gemini read the same file
 if [ -f "$HOME/dotfiles/agents/AGENTS.md" ]; then
@@ -577,6 +610,14 @@ export SDKMAN_DIR="$HOME/.sdkman"
 
 # Added by Windsurf
 export PATH="$HOME/.codeium/windsurf/bin:$PATH"
+
+if [[ $OSTYPE == darwin* ]]; then
+  # Restore user bin precedence after language tools have prepended their paths.
+  path=(
+    "$HOME/.local/bin" "$HOME/.local/share/u-agents/bin"
+    "${(@)path:#("$HOME/.local/bin"|"$HOME/.local/share/u-agents/bin")}"
+  )
+fi
 
 # tmux window cleanup command
 if [ -f "$HOME/dotfiles/tmux-prune-windows.sh" ]; then

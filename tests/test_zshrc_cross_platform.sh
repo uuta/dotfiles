@@ -14,7 +14,7 @@ for tool in brew gh direnv yarn eza mise; do
         system_path=$scratch/system-bin
         system_dirs=$system_path
         mkdir -p "$system_path"
-        for utility in mkdir ln rm readlink mv awk; do
+        for utility in mkdir rmdir ln rm readlink mv cp mktemp awk; do
             ln -s "$(command -v "$utility")" "$system_path/$utility"
         done
         break
@@ -62,6 +62,7 @@ done
 {
     read -r activation_path
     read -r activation_config
+    read -r activation_mise_config
 } < ~/mise-activation
 check_path "$activation_path"
 check_path "$PATH"
@@ -123,19 +124,35 @@ case $OSTYPE in
         expect_link ~/.config/nvim "$checkout/.config/nvim"
         expect_link ~/.config/git "$checkout/.config/git"
 
-        if [[ $scenario == local ]]; then
-            expect_file ~/.config/mise/config.toml 'local mise'
-            expect_file ~/.codex/config.toml 'local codex'
-            expect_file ~/.gemini/settings.json 'local gemini'
-            expect_file ~/.claude/settings.json 'local claude'
+        if [[ $scenario == managed ]]; then
+            expect_link ~/.claude/settings.json "$HOME/server-claude-policy.json"
+            expect_file ~/server-claude-policy.json '{"permissions":{"deny":["Bash(*)"]},"sandbox":{"enabled":true}}'
         else
             expect_link ~/.claude/settings.json "$checkout/linux/claude-settings.json"
+        fi
+
+        if [[ $scenario == local ]]; then
+            expect_file ~/.config/mise/config.toml 'local mise'
+            [[ $activation_mise_config == 'local mise' ]] || fail 'mise missed the local config'
+            expect_file ~/.codex/config.toml 'local codex'
+            expect_file ~/.gemini/settings.json 'local gemini'
+            backups=(~/.claude/settings.json.backup.*(N))
+            (( ${#backups} == 1 )) || fail 'expected one backup of the local Claude settings'
+            expect_file "$backups[1]" '{"model":"sonnet"}'
+        else
             [[ ! -e ~/.codex/config.toml && ! -L ~/.codex/config.toml &&
                ! -e ~/.gemini/settings.json && ! -L ~/.gemini/settings.json ]] ||
                 fail 'Linux inherited macOS CLI settings'
         fi
+        if [[ $scenario == legacy ]]; then
+            expect_file ~/.config/mise/config.toml 'legacy mise'
+            expect_file "$checkout/.config/mise/config.toml" 'legacy mise'
+            [[ $activation_mise_config == 'legacy mise' ]] || fail 'mise missed the migrated config'
+        fi
         ;;
     darwin*)
+        [[ $(bin-precedence-test) == local ]] ||
+            fail 'Cargo or Homebrew took precedence over the macOS user executable'
         expect_alias ls 'ls -GF'
         [[ ${galiases[PB]} == '| pbcopy' ]] || fail 'missing pbcopy global alias'
         expect_link ~/.config "$checkout/.config"
@@ -169,6 +186,10 @@ run_case() {
 #!/bin/sh
 [ "$*" = 'activate zsh' ] || exit 1
 printf '%s\n%s\n' "$PATH" "$XDG_CONFIG_HOME" > "$HOME/mise-activation"
+if [ -f "$XDG_CONFIG_HOME/mise/config.toml" ]; then
+    read -r mise_config < "$XDG_CONFIG_HOME/mise/config.toml"
+    printf '%s\n' "$mise_config" >> "$HOME/mise-activation"
+fi
 MISE
     chmod +x "$home/.local/bin/"{herdr-hc-bridge,mise}
 
@@ -178,15 +199,30 @@ MISE
             printf 'local mise\n' > "$home/.config/mise/config.toml"
             printf 'local codex\n' > "$home/.codex/config.toml"
             printf 'local gemini\n' > "$home/.gemini/settings.json"
-            printf 'local claude\n' > "$home/.claude/settings.json"
+            printf '{"model":"sonnet"}\n' > "$home/.claude/settings.json"
             ;;
         legacy)
+            mkdir -p "$checkout/.config/mise"
+            printf 'legacy mise\n' > "$checkout/.config/mise/config.toml"
             ln -s "$checkout/.config" "$home/.config"
             ln -s "$checkout/.claude/settings.json" "$home/.claude/settings.json"
             ln -s "$checkout/codex/config.toml" "$home/.codex/config.toml"
             ln -s "$checkout/gemini/settings.json" "$home/.gemini/settings.json"
             ;;
+        managed)
+            printf '{"permissions":{"deny":["Bash(*)"]},"sandbox":{"enabled":true}}\n' > "$home/server-claude-policy.json"
+            ln -s "$home/server-claude-policy.json" "$home/.claude/settings.json"
+            ;;
     esac
+
+    if [[ $os == darwin ]]; then
+        mkdir -p "$home/.cargo/bin" "$home/homebrew/bin"
+        printf '#!/bin/sh\nprintf "local\\n"\n' > "$home/.local/bin/bin-precedence-test"
+        for bin_dir in "$home/.cargo/bin" "$home/homebrew/bin"; do
+            printf '#!/bin/sh\nprintf "competing\\n"\n' > "$bin_dir/bin-precedence-test"
+        done
+        chmod +x "$home"/{.local,.cargo,homebrew}/bin/bin-precedence-test
+    fi
 
     if ! (
         cd "$home"
@@ -206,4 +242,5 @@ MISE
 run_case linux-gnu fresh
 run_case linux-gnu local
 run_case linux-gnu legacy
+run_case linux-gnu managed
 run_case darwin fresh
