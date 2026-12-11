@@ -1,3 +1,26 @@
+# User-installed tools must be visible before mise activation.
+export PATH="$HOME/.local/bin:$HOME/.local/share/u-agents/bin:$PATH"
+
+case $OSTYPE in
+  darwin*)
+    export XDG_CONFIG_HOME="$HOME/dotfiles/.config"
+    if [[ -L ~/.config || ! -e ~/.config ]]; then
+      ln -sfn "$XDG_CONFIG_HOME" ~/.config
+    fi
+    ;;
+  linux*)
+    export XDG_CONFIG_HOME="$HOME/.config"
+    # Remove the old dotfiles link so local configs live outside the checkout.
+    if [[ -L ~/.config && "$(readlink ~/.config)" == "$HOME/dotfiles/.config" ]]; then
+      rm -f ~/.config
+    fi
+    mkdir -p ~/.config
+    if [[ ! -e ~/.config/git ]]; then
+      ln -sfn "$HOME/dotfiles/.config/git" ~/.config/git
+    fi
+    ;;
+esac
+
 ################################
 ### znap: Zsh plugin manager
 ################################
@@ -24,44 +47,41 @@ znap source mafredri/zsh-async
 ################################
 ### theme
 ################################
-# Enable Powerlevel10k instant prompt. Should stay close to the top of ~/.zshrc.
-# Initialization code that may require console input (password prompts, [y/n]
-# confirmations, etc.) must go above this block; everything else may go below.
-if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
-  source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
+if [[ $OSTYPE == darwin* ]]; then
+  dotfiles_homebrew_prefix=${HOMEBREW_PREFIX:-/opt/homebrew}
+
+  # Enable Powerlevel10k instant prompt near the top of ~/.zshrc.
+  # Initialization that may require console input must go above this block.
+  if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
+    source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
+  fi
+  if [[ -r "$dotfiles_homebrew_prefix/share/powerlevel10k/powerlevel10k.zsh-theme" ]]; then
+    source "$dotfiles_homebrew_prefix/share/powerlevel10k/powerlevel10k.zsh-theme"
+  fi
+
+  path=(
+    "$dotfiles_homebrew_prefix/bin"
+    /usr/local/opt/{icu4c,openssl@1.1,krb5,libiconv,curl,bzip2,libxml2,bison}/bin
+    "$path[@]"
+  )
+  export PKG_CONFIG_PATH="/usr/local/opt/icu4c/lib/pkgconfig:/usr/local/opt/openssl@1.1/lib/pkgconfig:/usr/local/opt/krb5/lib/pkgconfig:$PKG_CONFIG_PATH"
+  export LDFLAGS="-L/usr/local/opt/zlib/lib"
+  export CPPFLAGS="-I/usr/local/opt/zlib/include"
+
+  export ANDROID_SDK_ROOT="$HOME/Library/Android/sdk"
+  export ANDROID_HOME="$ANDROID_SDK_ROOT"
+  export PATH="$PATH:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin"
+
+  if [[ -r "$dotfiles_homebrew_prefix/opt/zinit/zinit.zsh" ]]; then
+    source "$dotfiles_homebrew_prefix/opt/zinit/zinit.zsh"
+    autoload -Uz _zinit
+    (( ${+_comps} )) && _comps[zinit]=_zinit
+  fi
 fi
-source /opt/homebrew/share/powerlevel10k/powerlevel10k.zsh-theme
 
-################################
-### PATH
-export PATH="/usr/local/opt/bison/bin:$PATH"
-export PATH="/usr/local/opt/libxml2/bin:$PATH"
-export PATH="/usr/local/opt/bzip2/bin:$PATH"
-export PATH="/usr/local/opt/curl/bin:$PATH"
-export PATH="/usr/local/opt/libiconv/bin:$PATH"
-export PATH="/usr/local/opt/krb5/bin:$PATH"
-export PATH="/usr/local/opt/openssl@1.1/bin:$PATH"
-export PATH="/usr/local/opt/icu4c/bin:$PATH"
-export PKG_CONFIG_PATH="/usr/local/opt/krb5/lib/pkgconfig:$PKG_CONFIG_PATH"
-export PKG_CONFIG_PATH="/usr/local/opt/openssl@1.1/lib/pkgconfig:$PKG_CONFIG_PATH"
-export PKG_CONFIG_PATH="/usr/local/opt/icu4c/lib/pkgconfig:$PKG_CONFIG_PATH"
-export PATH="/Users/yutaaoki/.cache/.bun/bin:$PATH"
-
-# Android SDK
-export ANDROID_SDK_ROOT="$HOME/Library/Android/sdk"
-export ANDROID_HOME="$ANDROID_SDK_ROOT"
-export PATH="$PATH:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin"
-
-# WezTerm
+export PATH="$HOME/.cache/.bun/bin:$PATH"
 export WEZTERM_CONFIG_FILE="$HOME/dotfiles/.config/WezTerm/wezterm.lua"
 export WEZTERM_CONFIG_DIR="$HOME/dotfiles/.config/WezTerm"
-
-
-if [[ -r "/opt/homebrew/opt/zinit/zinit.zsh" ]]; then
-  source "/opt/homebrew/opt/zinit/zinit.zsh"
-  autoload -Uz _zinit
-  (( ${+_comps} )) && _comps[zinit]=_zinit
-fi
 
 if (( $+commands[mise] )); then
   eval "$(mise activate zsh)"
@@ -79,11 +99,16 @@ PROMPT='%F{red}%d%f$ '
 ## alias
 
 # eza (highrighter)
-if [[ $(command -v eza) ]]; then
+if (( $+commands[eza] )); then
   alias ls='eza --icons --git'
   alias lt='eza -T -L 3 -a -I "node_modules|.git|.cache" --icons'
   alias ltl='eza -T -L 3 -a -I "node_modules|.git|.cache" -l --icons'
   alias ll='eza -l -aa -h -@ -m --icons --git --time-style=long-iso --color=auto --group-directories-first'
+else
+  case $OSTYPE in
+    darwin*) alias ls='ls -GF' ;;
+    linux*) alias ls='ls --color=auto' ;;
+  esac
 fi
 
 # git diff function
@@ -257,33 +282,25 @@ alias tm-a='tmux attach -t'
 ## silicon
 alias sl='silicon --from-clipboard -l rs --to-clipboard'
 
-## pbcopy
-## with global aliases expand anywhere
-alias -g PB='| pbcopy'
-
-### symlink the nvim folder when it doesn't exist yet
-if [ ! -e "$HOME/.config/nvim" ]; then
-    ln -s "$HOME/dotfiles/.config/nvim" "$HOME/.config/nvim"
+# On macOS the whole .config link may already expose nvim.
+if [[ ! -e ~/.config/nvim ]]; then
+  ln -sfn "$HOME/dotfiles/.config/nvim" ~/.config/nvim
 fi
 
-### symlink for Hammerspoon
-if [ ! -e "$HOME/.hammerspoon" ]; then
-    ln -s "$HOME/dotfiles/.hammerspoon" "$HOME/.hammerspoon"
-fi
-
-### symlink the tmux config when it doesn't exist yet
-if [ -L "$HOME/.tmux.conf" ] || [ ! -e "$HOME/.tmux.conf" ]; then
-    ln -sfn "$HOME/dotfiles/.tmux.conf" "$HOME/.tmux.conf"
-fi
-
-if [ ! -e "$HOME/Library/Application Support/bottom/bottom.toml" ]; then
-    ln -s "$XDG_CONFIG_HOME/bottom/bottom.toml" "$HOME/Library/Application Support/bottom/bottom.toml"
+# Keep a standalone tmux config if one already exists.
+if [[ -L ~/.tmux.conf || ! -e ~/.tmux.conf ]]; then
+  ln -sfn "$HOME/dotfiles/.tmux.conf" ~/.tmux.conf
 fi
 
 ## peco
-# search command
 function peco-history-selection() {
-    BUFFER=`history -n 1 | tail -r  | awk '!a[$0]++' | peco`
+    local -a reverse_history
+    case $OSTYPE in
+      darwin*) reverse_history=(tail -r) ;;
+      linux*) reverse_history=(tac) ;;
+      *) return ;;
+    esac
+    BUFFER=$(history -n 1 | "${reverse_history[@]}" | awk '!a[$0]++' | peco)
     CURSOR=$#BUFFER
     zle reset-prompt
 }
@@ -303,8 +320,12 @@ alias fc="find_cd"
 # medis
 alias medis="source ~/bin/medis"
 
-# To customize prompt, run `p10k configure` or edit ~/.p10k.zsh.
-[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh
+if [[ $OSTYPE == darwin* ]]; then
+  alias -g PB='| pbcopy'
+  alias gls='gls --color'
+  # To customize prompt, run `p10k configure` or edit ~/.p10k.zsh.
+  [[ -r ~/.p10k.zsh ]] && source ~/.p10k.zsh
+fi
 
 ## lsのカラー
 autoload -U compinit
@@ -313,40 +334,24 @@ compinit
 export LSCOLORS=exfxcxdxbxegedabagacad
 export LS_COLORS='di=34:ln=35:so=32:pi=33:ex=31:bd=46;34:cd=43;34:su=41;30:sg=46;30:tw=42;30:ow=43;30'
 
-export XDG_CONFIG_HOME=~/dotfiles/.config
-
-if [ -L "$XDG_CONFIG_HOME/settings" ] || [ ! -e "$XDG_CONFIG_HOME/settings" ]; then
-    ln -sfn "$XDG_CONFIG_HOME/flutter/settings" "$XDG_CONFIG_HOME/settings"
+if [[ -L ~/.zshrc || ! -e ~/.zshrc ]]; then
+  ln -sfn "$HOME/dotfiles/.zshrc" ~/.zshrc
 fi
-
-if [ -L "$HOME/.zshrc" ] || [ ! -e "$HOME/.zshrc" ]; then
-    ln -sfn "$HOME/dotfiles/.zshrc" "$HOME/.zshrc"
-fi
-
-if [ -L "$HOME/.config" ] || [ ! -e "$HOME/.config" ]; then
-    ln -sfn "$HOME/dotfiles/.config" "$HOME/.config"
-fi
-
-alias ls="ls -GF"
-alias gls="gls --color"
 
 alias f="flutter"
 
-export LDFLAGS="-L/usr/local/opt/zlib/lib"
-export CPPFLAGS="-I/usr/local/opt/zlib/include"
-
 # ChatGPT
-source "$HOME/.openai_key.zsh"
+[[ -r ~/.openai_key.zsh ]] && source ~/.openai_key.zsh
 
 # eBay API keys (EBAY_CLIENT_ID / EBAY_CLIENT_SECRET) for the ebay MCP server
-[[ -f "$HOME/.ebay_keys.zsh" ]] && source "$HOME/.ebay_keys.zsh"
+[[ -r "$HOME/.ebay_keys.zsh" ]] && source "$HOME/.ebay_keys.zsh"
 
 # u-agents runner env (U_AGENTS_DATABASE_URL / RUNNER_ID / MACHINE_ID).
 # Copy ~/uuter/main/.u_agents_env.zsh.template to ~/.u_agents_env.zsh and fill
 # it in so the tmux PM pane and launcher/watchdog share the same runtime
 # identity. Guarded so shells without the local file are unaffected. See
 # https://github.com/uuta/uuter.
-[[ -f "$HOME/.u_agents_env.zsh" ]] && source "$HOME/.u_agents_env.zsh"
+[[ -r "$HOME/.u_agents_env.zsh" ]] && source "$HOME/.u_agents_env.zsh"
 
 # u-agents expects each workspace to expose a main checkout at
 # ${workspace_root}/${default_branch}. Keep the existing resorn checkout in
@@ -371,18 +376,46 @@ export NVIM_LOG_LEVEL="DEBUG"
 # Buildツールを使うかどうか
 # export DOCKER_BUILDKIT=1
 
-# yarn
-export PATH="$(yarn global bin):$PATH"
-
-# GitHub CLI
-eval "$(gh completion -s zsh)"
-export PATH="/usr/local/opt/node@14/bin:$PATH"
-
-# symbolic link for Codex settings
-if [ -f "$HOME/dotfiles/codex/config.toml" ]; then
-    mkdir -p "$HOME/.codex"
-    ln -sf "$HOME/dotfiles/codex/config.toml" "$HOME/.codex/config.toml"
+if (( $+commands[yarn] )); then
+  yarn_global_bin=$(yarn global bin) && [[ -n $yarn_global_bin ]] &&
+    export PATH="$yarn_global_bin:$PATH"
+  unset yarn_global_bin
 fi
+
+if (( $+commands[gh] )); then
+  eval "$(gh completion -s zsh)"
+fi
+
+case $OSTYPE in
+  darwin*)
+    claude_settings="$HOME/dotfiles/.claude/settings.json"
+    if [[ -f ~/dotfiles/codex/config.toml ]]; then
+      mkdir -p ~/.codex
+      ln -sf "$HOME/dotfiles/codex/config.toml" ~/.codex/config.toml
+    fi
+    if [[ -f ~/dotfiles/gemini/settings.json ]]; then
+      mkdir -p ~/.gemini
+      ln -sf "$HOME/dotfiles/gemini/settings.json" ~/.gemini/settings.json
+    fi
+    ;;
+  linux*)
+    claude_settings="$HOME/dotfiles/linux/claude-settings.json"
+    # Unlink only the managed macOS configs left by older versions.
+    if [[ -L ~/.codex/config.toml && "$(readlink ~/.codex/config.toml)" == "$HOME/dotfiles/codex/config.toml" ]]; then
+      rm -f ~/.codex/config.toml
+    fi
+    if [[ -L ~/.gemini/settings.json && "$(readlink ~/.gemini/settings.json)" == "$HOME/dotfiles/gemini/settings.json" ]]; then
+      rm -f ~/.gemini/settings.json
+    fi
+    ;;
+esac
+
+# A standalone Linux Claude config may contain machine-local settings.
+if [[ -f $claude_settings && ( $OSTYPE == darwin* || -L ~/.claude/settings.json || ! -e ~/.claude/settings.json ) ]]; then
+  mkdir -p ~/.claude
+  ln -sf "$claude_settings" ~/.claude/settings.json
+fi
+unset claude_settings
 
 # shared agent instructions: Codex, Claude, and Gemini read the same file
 if [ -f "$HOME/dotfiles/agents/AGENTS.md" ]; then
@@ -390,12 +423,6 @@ if [ -f "$HOME/dotfiles/agents/AGENTS.md" ]; then
     ln -sf "$HOME/dotfiles/agents/AGENTS.md" "$HOME/.codex/AGENTS.md"
     ln -sf "$HOME/dotfiles/agents/AGENTS.md" "$HOME/.claude/CLAUDE.md"
     ln -sf "$HOME/dotfiles/agents/AGENTS.md" "$HOME/.gemini/GEMINI.md"
-fi
-
-# symbolic link for Claude settings
-if [ -f "$HOME/dotfiles/.claude/settings.json" ]; then
-    mkdir -p "$HOME/.claude"
-    ln -sf "$HOME/dotfiles/.claude/settings.json" "$HOME/.claude/settings.json"
 fi
 
 # symbolic link for Claude agents and skills
@@ -408,12 +435,7 @@ if [ ! -e "$HOME/.claude/skills" ]; then
 fi
 
 if [ ! -e "$HOME/.claude/hooks" ]; then
-    ln -s "$HOME/dotfiles/hooks" "$HOME/.claude/hooks"
-fi
-
-# symbolic link for cmux automations (cmux only reads ~/.cmuxterm)
-if [ -d "$HOME/.cmuxterm" ]; then
-    ln -sf "$HOME/dotfiles/.config/cmux/automations.json" "$HOME/.cmuxterm/automations.json"
+    ln -sfn "$HOME/dotfiles/hooks" "$HOME/.claude/hooks"
 fi
 
 # symbolic link for Codex/ChatGPT skills
@@ -424,12 +446,7 @@ if [ ! -e "$HOME/.agents/skills" ] || { [ -L "$HOME/.agents/skills" ] && [ "$(re
     ln -sfn "$HOME/dotfiles/skills" "$HOME/.agents/skills"
 fi
 
-# symbolic link for Gemini settings and skills
-if [ -f "$HOME/dotfiles/gemini/settings.json" ]; then
-    mkdir -p "$HOME/.gemini"
-    ln -sf "$HOME/dotfiles/gemini/settings.json" "$HOME/.gemini/settings.json"
-fi
-
+# symbolic link for Gemini skills
 mkdir -p "$HOME/.gemini"
 if [ ! -e "$HOME/.gemini/skills" ] || { [ -L "$HOME/.gemini/skills" ] && [ "$(readlink "$HOME/.gemini/skills")" != "$HOME/dotfiles/skills" ]; }; then
     ln -sfn "$HOME/dotfiles/skills" "$HOME/.gemini/skills"
@@ -441,8 +458,6 @@ if [ -d "$HOME/.gemini/antigravity" ]; then
     fi
 fi
 
-# Git diff highlight
-export PATH="$PATH:/opt/homebrew/share/git-core/contrib/diff-highlight"
 ### End of Zinit's installer chunk
 
 # pyenv
@@ -458,16 +473,16 @@ export PATH="$HOME/.rye/shims:$PATH"
 # export PYENV_ROOT="$HOME/.pyenv"
 # export PATH="$PYENV_ROOT/bin:$PATH"
 
-export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
-# export PATH="/opt/homebrew/opt/python@3.8/libexec/bin:$PATH"
-# export PATH="/opt/homebrew/Cellar/python@3.10/3.10.11/bin:$PATH"
-#
-# export PATH="/opt/homebrew/bin/conda:$PATH"
+export PATH="$HOME/.cargo/bin:$PATH"
 
-eval "$(direnv hook zsh)"
+if (( $+commands[direnv] )); then
+  eval "$(direnv hook zsh)"
+fi
 
 # go
-export PATH=$PATH:$GOPATH/bin
+if [[ -n $GOPATH ]]; then
+  export PATH="$PATH:$GOPATH/bin"
+fi
 
 # surfingkeys gulp
 export PATH=$PATH:$HOME/surfingkeys-conf/node_modules/.bin
@@ -475,20 +490,50 @@ export PATH=$PATH:$HOME/surfingkeys-conf/node_modules/.bin
 # LangUp
 export PYTHONPATH="$HOME/LangUp/project"
 
-# nvm
-export NVM_DIR="$HOME/.nvm"
-  [ -s "/opt/homebrew/opt/nvm/nvm.sh" ] && \. "/opt/homebrew/opt/nvm/nvm.sh"  # This loads nvm
-  [ -s "/opt/homebrew/opt/nvm/etc/bash_completion.d/nvm" ] && \. "/opt/homebrew/opt/nvm/etc/bash_completion.d/nvm"  # This loads nvm bash_completion
+if [[ $OSTYPE == darwin* ]]; then
+  typeset -g POWERLEVEL9K_INSTANT_PROMPT=quiet
 
-# openjdk
-# export PATH=$(brew --prefix)/opt/openjdk@17/bin:$PATH
-# export JAVA_HOME=$(brew --prefix)/opt/openjdk@17
-export PATH=$(brew --prefix)/opt/openjdk/bin:$PATH
-export JAVA_HOME=$(brew --prefix)/opt/openjdk
+  export PATH="$dotfiles_homebrew_prefix/opt/rustup/bin:/usr/local/opt/node@14/bin:$PATH:$dotfiles_homebrew_prefix/share/git-core/contrib/diff-highlight"
+  # export PATH="/opt/homebrew/opt/python@3.8/libexec/bin:$PATH"
+  # export PATH="/opt/homebrew/Cellar/python@3.10/3.10.11/bin:$PATH"
+  # export PATH="/opt/homebrew/bin/conda:$PATH"
 
-# neo4j
-export NEO4J_HOME=/usr/local/neo4j-community-5.26.0
-export PATH=$NEO4J_HOME/bin:$PATH
+  export NVM_DIR="$HOME/.nvm"
+  [[ -s "$dotfiles_homebrew_prefix/opt/nvm/nvm.sh" ]] && source "$dotfiles_homebrew_prefix/opt/nvm/nvm.sh"
+  [[ -s "$dotfiles_homebrew_prefix/opt/nvm/etc/bash_completion.d/nvm" ]] &&
+    source "$dotfiles_homebrew_prefix/opt/nvm/etc/bash_completion.d/nvm"
+
+  if (( $+commands[brew] )); then
+    if brew_prefix=$(brew --prefix) && [[ -n $brew_prefix ]]; then
+      export JAVA_HOME="$brew_prefix/opt/openjdk"
+      export PATH="$JAVA_HOME/bin:$PATH"
+    fi
+    unset brew_prefix
+  fi
+
+  export NEO4J_HOME=/usr/local/neo4j-community-5.26.0
+  export PATH="$dotfiles_homebrew_prefix/opt/php@8.2/sbin:$dotfiles_homebrew_prefix/opt/php@8.2/bin:$NEO4J_HOME/bin:$PATH"
+
+  if [[ -L "$XDG_CONFIG_HOME/settings" || ! -e "$XDG_CONFIG_HOME/settings" ]]; then
+    ln -sfn "$XDG_CONFIG_HOME/flutter/settings" "$XDG_CONFIG_HOME/settings"
+  fi
+
+  if [[ ! -e ~/.hammerspoon ]]; then
+    ln -sfn "$HOME/dotfiles/.hammerspoon" ~/.hammerspoon
+  fi
+
+  bottom_config="$HOME/Library/Application Support/bottom/bottom.toml"
+  if [[ ! -e $bottom_config ]]; then
+    mkdir -p "${bottom_config:h}"
+    ln -sfn "$XDG_CONFIG_HOME/bottom/bottom.toml" "$bottom_config"
+  fi
+  unset bottom_config
+
+  # symbolic link for cmux automations (cmux only reads ~/.cmuxterm)
+  if [ -d "$HOME/.cmuxterm" ]; then
+      ln -sf "$HOME/dotfiles/.config/cmux/automations.json" "$HOME/.cmuxterm/automations.json"
+  fi
+fi
 
 # WezTerm
 export WEZTERM_CONFIG_FILE="$HOME/dotfiles/.config/WezTerm/wezterm.lua"
@@ -523,13 +568,6 @@ export WEZTERM_CONFIG_DIR="$HOME/dotfiles/.config/WezTerm"
 #
 # link dotfiles/.config/wezterm/.wezterm.lua
 
-
-
-export PATH="/opt/homebrew/opt/php@8.2/bin:$PATH"
-export PATH="/opt/homebrew/opt/php@8.2/sbin:$PATH"
-
-
-typeset -g POWERLEVEL9K_INSTANT_PROMPT=quiet
 # export PATH="$HOME/.jenv/bin:$PATH"
 # eval "$(jenv init -)"
 
@@ -538,10 +576,7 @@ export SDKMAN_DIR="$HOME/.sdkman"
 [[ -s "$HOME/.sdkman/bin/sdkman-init.sh" ]] && source "$HOME/.sdkman/bin/sdkman-init.sh"
 
 # Added by Windsurf
-export PATH="/Users/yutaaoki/.codeium/windsurf/bin:$PATH"
-
-# alias claude="/Users/yutaaoki/.claude/local/claude"
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="$HOME/.codeium/windsurf/bin:$PATH"
 
 # tmux window cleanup command
 if [ -f "$HOME/dotfiles/tmux-prune-windows.sh" ]; then
@@ -559,16 +594,25 @@ if [ -f "$HOME/dotfiles/grok-image.sh" ]; then
     fi
 fi
 
-# herdr session agents in the Herdr desktop app (load: launchctl bootstrap gui/$UID <plist>)
-if [ -f "$HOME/dotfiles/.config/herdr/local.herdr-hc-bridge.plist" ]; then
-    [ -x "$HOME/.local/bin/herdr-hc-bridge" ] || (cd "$HOME/dotfiles/herdr-hc-bridge" && go build -o "$HOME/.local/bin/herdr-hc-bridge" .)
+if [[ $OSTYPE == darwin* ]]; then
+  # Herdr desktop session agents use launchd.
+  if [[ -f ~/dotfiles/.config/herdr/local.herdr-hc-bridge.plist ]]; then
+    mkdir -p ~/.local/bin ~/Library/LaunchAgents
+    if [[ ! -x ~/.local/bin/herdr-hc-bridge ]] && (( $+commands[go] )); then
+      (cd ~/dotfiles/herdr-hc-bridge && go build -o ~/.local/bin/herdr-hc-bridge .)
+    fi
     ln -sfn "$HOME/dotfiles/.config/herdr/local.herdr-hc-bridge.plist" "$HOME/Library/LaunchAgents/local.herdr-hc-bridge.plist"
+  fi
+  export PATH="$dotfiles_homebrew_prefix/opt/mysql-client/bin:$PATH"
 fi
-
-export PATH="/opt/homebrew/opt/mysql-client/bin:$PATH"
+unset dotfiles_homebrew_prefix
 
 # Added by Antigravity
-export PATH="/Users/yutaaoki/.antigravity/antigravity/bin:$PATH"
+export PATH="$HOME/.antigravity/antigravity/bin:$PATH"
 
 # sentry
-fpath=("/Users/yutaaoki/.local/share/zsh/site-functions" $fpath)
+fpath=("$HOME/.local/share/zsh/site-functions" $fpath)
+
+if [[ -r ~/.zshrc.local ]]; then
+  source ~/.zshrc.local
+fi
