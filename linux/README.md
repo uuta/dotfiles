@@ -25,6 +25,14 @@ on later runs. On upgrade, the playbook keeps the old dotfiles links in place
 until the CLI installers finish. It then replaces the links for `~/.config`
 and `~/.codex/config.toml` with local configuration.
 
+For a different development account, pass `-e dev_user=<name>`. To apply
+changes to `linux/mise.toml`, rerun the playbook. Bash activates mise from
+`~/.bashrc`, and `~/.profile` adds the mise shims to the login PATH.
+
+The playbook registers missing Claude Code MCP servers at user scope from
+`claude_mcp_servers`. Log in with `/mcp` on the server. To update an existing
+registration, run `claude mcp remove <name>` and rerun the playbook.
+
 ## Authenticate and sync applications
 
 Reconnect so the new login shell and Docker group take effect. Run GitHub

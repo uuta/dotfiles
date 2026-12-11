@@ -246,7 +246,18 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
         assert (home / ".config").readlink() == dotfiles / ".config"
         assert local_mise.read_text() == "# legacy mise config\n"
         assert codex.readlink() == legacy_codex
-        executable(local_bin / "claude", 'test "$1" = --version')
+        mcp_log = home / "claude-mcp"
+        mcp_commands = ["mcp add --scope user " + " ".join(server["add_args"])
+                        for server in play["vars"]["claude_mcp_servers"]]
+        mcp_log.write_text(mcp_commands[0] + "\n")
+        executable(local_bin / "claude", r"""
+case "$1 $2" in
+    '--version ') exit 0 ;;
+    'mcp get') grep -Fq " $3 " "$HOME/claude-mcp" ;;
+    'mcp add') printf '%s\n' "$*" >> "$HOME/claude-mcp" ;;
+    *) exit 1 ;;
+esac
+""".strip())
 
     first_run = provision()
     assert "gh auth login && gh auth setup-git" in first_run
@@ -265,6 +276,7 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
     if ansible:
         assert "TASK [Sync Claude and Codex prompts]" in first_run
         assert "changed: [localhost]" in first_run.split("TASK [Sync Claude and Codex prompts]")[1].split("TASK [")[0]
+        assert mcp_log.read_text().splitlines() == mcp_commands
 
     original_head = git("-C", checkout, "rev-parse", "HEAD")
     (checkout / "file.txt").write_text("uncommitted edit\n")
@@ -293,6 +305,7 @@ with tempfile.TemporaryDirectory(prefix="linux-playbook-") as directory:
     assert not codex.is_symlink() and codex.read_text() == trust
     if ansible:
         assert "ok: [localhost]" in second_run.split("TASK [Sync Claude and Codex prompts]")[1].split("TASK [")[0]
+        assert mcp_log.read_text().splitlines() == mcp_commands
         for scheme, url in (("https", credential_url), ("ftps", ftps_credential_url)):
             before_rejection = git_argv.read_text()
             name = f"rejected-{scheme}"

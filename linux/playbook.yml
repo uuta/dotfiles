@@ -9,6 +9,28 @@
     dev_home: "/home/{{ dev_user }}"
     mise_bin: "{{ dev_home }}/.local/bin/mise"
     dotfiles_dir: "{{ dev_home }}/dotfiles"
+    claude_bin: "{{ dev_home }}/.local/bin/claude"
+    # User-scope MCP servers for Claude Code. `add_args` is what follows
+    # `claude mcp add --scope user`. OAuth logins stay manual (`/mcp`).
+    claude_mcp_servers:
+      - name: mslearn
+        add_args: [--transport, http, mslearn, "https://learn.microsoft.com/api/mcp"]
+      - name: posthog
+        add_args: [--transport, http, posthog, "https://mcp-eu.posthog.com/mcp"]
+      - name: revenuecat
+        add_args: [--transport, http, revenuecat, "https://mcp.revenuecat.ai/mcp"]
+      - name: google-drive
+        add_args:
+          - --transport
+          - http
+          - --client-id
+          - 780203843669-envf26gbgk6j76klb5ngkam533ntt4rp.apps.googleusercontent.com
+          - --callback-port
+          - "33333"
+          - google-drive
+          - "https://drivemcp.googleapis.com/mcp/v1"
+      - name: rea
+        add_args: [rea, --, npx, -y, rea-agents@6.4.0, mcp]
     base_packages:
       - build-essential
       - curl
@@ -63,6 +85,7 @@
               register: cli_versions
               changed_when: false
               failed_when: false
+              check_mode: false
 
             - name: Install missing development CLIs
               ansible.builtin.shell:
@@ -105,6 +128,8 @@
               ansible.builtin.command:
                 argv: ["{{ mise_bin }}", install]
                 chdir: "{{ dev_home }}"
+              register: mise_install
+              changed_when: "'all tools are installed' not in (mise_install.stdout + mise_install.stderr)"
 
             - name: Configure mise for Bash and profile readers
               ansible.builtin.lineinfile:
@@ -119,7 +144,7 @@
           vars:
             dev_clis:
               - name: Claude Code
-                bin: "{{ dev_home }}/.local/bin/claude"
+                bin: "{{ claude_bin }}"
                 url: https://claude.ai/install.sh
                 shell: bash
               - name: Antigravity CLI
@@ -130,6 +155,25 @@
                 bin: "{{ mise_bin }}"
                 url: https://mise.run
                 shell: sh
+
+        - name: Check Claude Code MCP servers
+          ansible.builtin.command:
+            argv: ["{{ claude_bin }}", mcp, get, "{{ item.name }}"]
+          loop: "{{ claude_mcp_servers }}"
+          loop_control:
+            label: "{{ item.name }}"
+          register: claude_mcp_check
+          changed_when: false
+          failed_when: false
+          check_mode: false
+
+        - name: Register Claude Code MCP servers
+          ansible.builtin.command:
+            argv: "{{ [claude_bin, 'mcp', 'add', '--scope', 'user'] + item.item.add_args }}"
+          loop: "{{ claude_mcp_check.results }}"
+          loop_control:
+            label: "{{ item.item.name }}"
+          when: item.rc != 0
 
         - name: Link the dotfiles zsh configuration
           ansible.builtin.file:

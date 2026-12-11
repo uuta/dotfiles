@@ -1,3 +1,5 @@
+# Global mise config for the Linux dev server (~/.config/mise/config.toml).
+# apt owns system packages and services; mise owns developer tools and runtimes.
 [tools]
 node = "22"
 go = "latest"

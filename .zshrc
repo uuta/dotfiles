@@ -347,6 +347,7 @@ source "$HOME/.openai_key.zsh"
 # identity. Guarded so shells without the local file are unaffected. See
 # https://github.com/uuta/uuter.
 [[ -f "$HOME/.u_agents_env.zsh" ]] && source "$HOME/.u_agents_env.zsh"
+export PATH="$HOME/.local/share/u-agents/bin:$PATH"
 
 # u-agents expects each workspace to expose a main checkout at
 # ${workspace_root}/${default_branch}. Keep the existing resorn checkout in
