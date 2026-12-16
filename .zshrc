@@ -389,7 +389,7 @@ fi
 mkdir -p ~/.codex ~/.claude ~/.gemini ~/.agents
 case $OSTYPE in
   darwin*)
-    link_dotfile "$HOME/dotfiles/macos/claude-settings.json" ~/.claude/settings.json
+    link_dotfile "$HOME/dotfiles/claude/settings.json" ~/.claude/settings.json
     link_dotfile "$HOME/dotfiles/codex/config.toml" ~/.codex/config.toml
     link_dotfile "$HOME/dotfiles/gemini/settings.json" ~/.gemini/settings.json
     ;;

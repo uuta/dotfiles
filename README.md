@@ -27,10 +27,9 @@ For macOS tools and initial setup:
 ```
 .config/          XDG configs (nvim, zsh, git, alacritty, ghostty, etc.)
 .claude/          Local Claude project configuration
-macos/            macOS-specific configuration
 .hammerspoon/     macOS automation
 agents/           Shared AGENTS.md for Codex, Claude, and Gemini
-claude/agents/    Claude subagent definitions
+claude/           Claude user settings and subagent definitions
 codex/            Codex user configuration
 gemini/           Gemini user configuration
 skills/           Shared agent skills
@@ -69,7 +68,7 @@ graph LR
         H[hooks/]
         D[codex/config.toml]
         E[agents/AGENTS.md]
-        C[macos/claude-settings.json]
+        C[claude/settings.json]
         G[gemini/settings.json]
     end
 
@@ -109,7 +108,7 @@ graph LR
 ```
 
 - `./prompts.sh` symlinks prompts to both `~/.codex` and `~/.claude/commands`
-- On macOS, `.zshrc` links `macos/claude-settings.json` as the user Claude settings and creates or updates the Codex and Gemini settings links in the diagram. Existing regular settings files stay active.
-- On Linux, `.zshrc` links `linux/claude-settings.json` when the destination is absent or already a symlink. Existing regular Claude settings files stay active, and Codex and Gemini settings stay local. Keeping macOS user settings under `macos/` prevents Claude Code from loading them as project hooks in the `~/dotfiles` checkout.
+- On macOS, `.zshrc` links `claude/settings.json` as the user Claude settings and creates or updates the Codex and Gemini settings links in the diagram. Existing regular settings files stay active.
+- On Linux, `.zshrc` links `linux/claude-settings.json` when the destination is absent or already a symlink. Existing regular Claude settings files stay active, and Codex and Gemini settings stay local. Keeping macOS user settings under `claude/` prevents Claude Code from loading them as project hooks in the `~/dotfiles` checkout.
 - `agents/AGENTS.md` is the global guidance shared by Codex, Claude, and Gemini (`~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`, and `~/.gemini/GEMINI.md` all link to it)
 - `.zshrc` ensures the managed symlinks exist for shared config and agent tooling
