@@ -202,7 +202,7 @@ case $OSTYPE in
             [[ -d ~/.config/nvim ]] || fail 'macOS .config link did not expose nvim'
             expect_link ~/.codex/config.toml "$checkout/codex/config.toml"
             expect_link ~/.gemini/settings.json "$checkout/gemini/settings.json"
-            expect_link ~/.claude/settings.json "$checkout/.claude/settings.json"
+            expect_link ~/.claude/settings.json "$checkout/macos/claude-settings.json"
         fi
         expect_link ~/.hammerspoon "$checkout/.hammerspoon"
         expect_link "$HOME/Library/Application Support/bottom/bottom.toml" "$checkout/.config/bottom/bottom.toml"
@@ -219,10 +219,11 @@ run_case() {
 
     mkdir -p "$home/.znap" "$home/.local/bin" "$home/.local/share/u-agents/bin" \
         "$home/.codex" "$home/.claude" "$home/.gemini" "$home/homebrew" \
-        "$checkout"/{.config/{nvim,git,bottom,herdr},.hammerspoon,.claude,agents,claude/agents,codex,gemini,hooks,linux,skills}
+        "$checkout"/{.config/{nvim,git,bottom,herdr},.hammerspoon,.claude,agents,claude/agents,codex,gemini,hooks,linux,macos,skills}
     cp "$repo/.zshrc" "$repo/.tmux.conf" "$checkout/"
     cp "$repo/linux/claude-settings.json" "$checkout/linux/"
-    touch "$checkout"/{.claude/settings.json,.config/bottom/bottom.toml,.config/herdr/local.herdr-hc-bridge.plist,agents/AGENTS.md,codex/config.toml,gemini/settings.json}
+    cp "$repo/macos/claude-settings.json" "$checkout/macos/"
+    touch "$checkout"/{.config/bottom/bottom.toml,.config/herdr/local.herdr-hc-bridge.plist,agents/AGENTS.md,codex/config.toml,gemini/settings.json}
 
     # Prevent plugin downloads and bridge builds. The mise stub records the
     # environment it saw before printing any activation code.
