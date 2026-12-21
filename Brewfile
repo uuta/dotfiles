@@ -138,6 +138,7 @@ cask "tor-browser"
 cask "handy"
 cask "herdr-app"
 cask "antigravity-cli"
+cask "stablyai/orca/orca"
 
 # WezTerm
 tap "wez/wezterm"

@@ -221,8 +221,9 @@ alias cdww='cd ~/trander-web/.worktrees'
 alias cdd='cd ~/dotfiles'
 ## WezTerm
 alias cddw='cd ~/dotfiles/.config/WezTerm'
-## u_agents
+## u_agents / sushisoup
 alias cddu='cd ~/uuter/main/u_agents'
+alias sushi='sushisoup'
 
 ## Surfingkeys-conf
 alias cdm='cd ~/surfingkeys-conf'
@@ -569,6 +570,14 @@ if [ -f "$HOME/dotfiles/grok-image.sh" ]; then
     fi
 fi
 
+# Personal roadmap progress & Slack reminder command (from ~/u)
+if [ -f "$HOME/u/scripts/roadmap.py" ]; then
+    mkdir -p "$HOME/.local/bin"
+    if [ -L "$HOME/.local/bin/roadmap" ] || [ ! -e "$HOME/.local/bin/roadmap" ]; then
+        ln -sfn "$HOME/u/scripts/roadmap.py" "$HOME/.local/bin/roadmap"
+    fi
+fi
+
 if [[ $OSTYPE == darwin* ]]; then
   # Herdr desktop session agents use launchd.
   if [[ -f ~/dotfiles/.config/herdr/local.herdr-hc-bridge.plist ]]; then
@@ -577,6 +586,10 @@ if [[ $OSTYPE == darwin* ]]; then
       (cd ~/dotfiles/herdr-hc-bridge && go build -o ~/.local/bin/herdr-hc-bridge .)
     fi
     ln -sfn "$HOME/dotfiles/.config/herdr/local.herdr-hc-bridge.plist" "$HOME/Library/LaunchAgents/local.herdr-hc-bridge.plist"
+  fi
+  if [[ -f ~/u/launchd/local.u.roadmap-reminder.plist ]]; then
+    mkdir -p ~/Library/LaunchAgents
+    ln -sfn "$HOME/u/launchd/local.u.roadmap-reminder.plist" "$HOME/Library/LaunchAgents/local.u.roadmap-reminder.plist"
   fi
   export PATH="$dotfiles_homebrew_prefix/opt/mysql-client/bin:$PATH"
 fi
