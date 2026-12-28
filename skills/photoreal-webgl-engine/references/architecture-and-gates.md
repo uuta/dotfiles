@@ -26,7 +26,7 @@
 | `3..6` | `aInstQuat` (`vec4`) | Orientation quaternion `(qx, qy, qz, qw)` |
 | `7..9` | `aInstScale` (`vec3`) | Dimensions `(sx, sy, sz)` in meters |
 | `10..13` | `aInstMeta` (`vec4`) | `(kind, seed, damage, ao)` |
-| `14..15` | `aCell` (`uvec2`, `Uint32` view) | `x`: `bits 0..5` exterior facade mask, `bits 6..11` hidden neighbor face mask, `bits 12..19` floor, `bits 20..24` ix, `bits 25..28` iz, `bit 29` solid detached `fallingCluster` flag. `y`: 8×4-bit corner fracture field. |
+| `14..15` | `aCell` (`uvec2`, `Uint32` view) | `x`: `bits 0..5` exterior facade mask, `bits 6..11` hidden neighbor face mask, `bits 12..19` floor, `bits 20..24` ix, `bits 25..28` iz, `bit 29` cell of a falling piece (its break faces show hollow storeys, and corners with nibble 15 are pulled out of line). `y`: 8×4-bit corner fracture field. For `kind = 1` slabs both words instead hold up to four blast holes, 16 bits each (`holeBits`). |
 
 - `kind = 0`: Exterior architectural facade module or torn-off `0.34m` windowed facade wall panel (`d.panel = true`).
 - `kind = 1`: Exposed dark concrete core / `0.30m` horizontal floor-plate cross-section / 5-plane carved concrete boulder & rubble mound.
