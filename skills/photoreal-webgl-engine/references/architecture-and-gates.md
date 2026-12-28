@@ -34,6 +34,7 @@
 - `kind = 3`: Foreground weathered concrete deck & coping.
 - `kind = 5`: Ordnance / warhead body + emissive thruster plume.
 - `kind = 6`: Shattered architectural window glass splinter.
+- `kind = 7`: Dug-up ground, one grid displaced by `meta.groundMap` (`[height, soil cover]` per texel). Only for stages with `groundPatch: { originX, originZ, width, depth, cellSize }`; street hits call `digCrater(x, z, radius, depth)`. One extra draw call per world pass once `craterCount > 0`.
 
 ### Half-Res VFX Instance Buffer (`VFX_STRIDE = 8` floats = 32 bytes)
 | Offset | Attribute | Meaning |
