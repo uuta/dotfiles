@@ -40,13 +40,13 @@ description: "指定日の Git・Codex・Claude などの作業履歴から、�
 以下の script を使う。
 
 ```bash
-python3 /Users/yutaaoki/dotfiles/skills/activity-digest/scripts/activity_digest.py --date YYYY-MM-DD
+python3 ~/dotfiles/skills/activity-digest/scripts/activity_digest.py --date YYYY-MM-DD
 ```
 
 必要なら repo を追加する。
 
 ```bash
-python3 /Users/yutaaoki/dotfiles/skills/activity-digest/scripts/activity_digest.py \
+python3 ~/dotfiles/skills/activity-digest/scripts/activity_digest.py \
   --date YYYY-MM-DD \
   --repo /path/to/repo1 \
   --repo /path/to/repo2

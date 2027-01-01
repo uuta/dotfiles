@@ -33,7 +33,7 @@ description: "日次レビューを行う。作業ログと短い質問から振
 可能であれば、先に `activity-digest` skill の script を走らせて、その日の証跡を集める。
 
 ```bash
-python3 /Users/yutaaoki/dotfiles/skills/activity-digest/scripts/activity_digest.py --date YYYY-MM-DD
+python3 ~/dotfiles/skills/activity-digest/scripts/activity_digest.py --date YYYY-MM-DD
 ```
 
 これで、その日の
