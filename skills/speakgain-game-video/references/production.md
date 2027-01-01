@@ -4,7 +4,7 @@
 
 ## 保存先とパスの解決
 
-- 手順書：`/Users/yutaaoki/dotfiles/skills/speakgain-game-video/references/production.md`
+- 手順書：`~/dotfiles/skills/speakgain-game-video/references/production.md`
 - Google DriveのContentルート：`/Users/yutaaoki/Library/CloudStorage/GoogleDrive-nightrage.metal66@gmail.com/My Drive/SpeakGain/Content`
 - 既存のSkyrim素材ルート（以下「素材ルート」）：`/Users/yutaaoki/Library/CloudStorage/GoogleDrive-nightrage.metal66@gmail.com/My Drive/SpeakGain/Content/library/skyrim`
 - 本文中の `clips/20260908/...` は、この素材ルートからの相対パス。手順書の置き場所から解決しない。

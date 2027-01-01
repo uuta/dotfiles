@@ -206,13 +206,13 @@ git -C <workspace_root>/main worktree add -b feat/<issue_number> <workspace_root
 例:
 
 ```bash
-/Users/yutaaoki/dotfiles/skills/worktree-env/scripts/link-manifest.sh \
+~/dotfiles/skills/worktree-env/scripts/link-manifest.sh \
   --source <workspace_root>/main \
   --target <workspace_root>/.worktrees/<issue_number> \
   --mode copy \
   --force
 
-/Users/yutaaoki/dotfiles/skills/worktree-env/scripts/link-manifest.sh \
+~/dotfiles/skills/worktree-env/scripts/link-manifest.sh \
   --target <workspace_root>/.worktrees/<issue_number> \
   --mode check
 ```

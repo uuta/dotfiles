@@ -288,7 +288,7 @@ Steps:
 ## Important Notes
 
 - Always confirm the topic before operating on files.
-- When saving the file, use the Write tool with the full absolute path (e.g., `/Users/yutaaoki/uuta/Learning/Swift/curriculum.md`).
+- When saving the file, use the Write tool with the full absolute path (expand `~`, e.g. `<home>/uuta/Learning/Swift/curriculum.md`).
 - If `~/uuta/Learning/` does not exist, create it with `mkdir -p ~/uuta/Learning/{topic}`.
 - **One topic = one file.** Never split a topic across `lesson-01.md`, `lesson-02.md`, … — those existed in an older version of this skill and should not be created anymore. Use `## Lesson N: ...` sections inside `curriculum.md` instead.
 - Prefer official documentation as the primary learning reference.

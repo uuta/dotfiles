@@ -85,7 +85,7 @@ Do this before assigning an agent or running build/test commands.
 Use the `worktree-env` skill's script when available:
 
 ```bash
-/Users/yutaaoki/dotfiles/skills/worktree-env/scripts/link-manifest.sh \
+~/dotfiles/skills/worktree-env/scripts/link-manifest.sh \
   --source <project>/main \
   --target <project>/.worktrees/<issue_number> \
   --mode copy \
@@ -95,7 +95,7 @@ Use the `worktree-env` skill's script when available:
 Then verify:
 
 ```bash
-/Users/yutaaoki/dotfiles/skills/worktree-env/scripts/link-manifest.sh \
+~/dotfiles/skills/worktree-env/scripts/link-manifest.sh \
   --target <project>/.worktrees/<issue_number> \
   --mode check
 git -C <project>/.worktrees/<issue_number> status --short --ignored
